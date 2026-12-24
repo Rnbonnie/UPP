@@ -1,7 +1,7 @@
 //! USER32 windows and messages backed by Wayland (see window.rs, queue.rs, input.rs).
 mod input;
 mod queue;
-mod wayland;
+mod backend;
 mod window;
 
 #[allow(unused_imports)] // API for graphics backends (Vulkan swapchains)
@@ -138,6 +138,16 @@ unsafe extern "win64" fn cursor_pos(out: *mut [i32; 2]) -> i32 {
     *out = [x, y];
     1
 }
+/// The display counter of ShowCursor: the pointer is hidden while it is negative.
+extern "win64" fn show_cursor(show: i32) -> i32 {
+    static COUNT: std::sync::atomic::AtomicI32 = std::sync::atomic::AtomicI32::new(0);
+    let delta = if show != 0 { 1 } else { -1 };
+    let count = COUNT.fetch_add(delta, Ordering::Relaxed) + delta;
+    if (count >= 0) != (count - delta >= 0) {
+        backend::show_cursor(count >= 0);
+    }
+    count
+}
 // Wayland clients cannot move the pointer.
 extern "win64" fn set_cursor_pos(_x: i32, _y: i32) -> i32 { 1 }
 extern "win64" fn key_state(vk: i32) -> i16 {
@@ -249,6 +259,7 @@ pub fn lookup(dll: &str, name: &str) -> Option<usize> {
         "TrackMouseEvent" => track_mouse as _,
         "GetCursorPos" => cursor_pos as _,
         "SetCursorPos" => set_cursor_pos as _,
+        "ShowCursor" => show_cursor as _,
         "GetKeyState" => key_state as _,
         "GetAsyncKeyState" => async_key_state as _,
         "GetKeyboardState" => keyboard_state as _,
@@ -282,10 +293,10 @@ mod tests {
             let hwnd = window::create_w(0, name.as_ptr() as usize, 0, 0, 0, 0, 300, 200, 0, 0, 0, 0);
             assert_ne!(hwnd, 0);
             while peek_message([0u8; 48].as_mut_ptr(), hwnd, 0, 0, 1) == 1 {}
-            let event = |kind, a, b, c, code, utf32| wayland::Event { kind, window: hwnd as u64, a, b, c, code, utf32, mods: 0 };
+            let event = |kind, a, b, c, code, utf32| backend::Event { kind, window: hwnd as u64, a, b, c, code, utf32, mods: 0 };
 
             // Key "Ф" on the A key: VK 'A', scan 30, character U+0424 after TranslateMessage.
-            input::on_event(&event(wayland::KEY, 1, 0, 0, 30, 0x424));
+            input::on_event(&event(backend::KEY, 1, 0, 0, 30, 0x424));
             let m = next(hwnd);
             assert_eq!((field::<u32>(&m, 8), field::<usize>(&m, 16)), (input::WM_KEYDOWN, b'A' as usize));
             assert_eq!(field::<isize>(&m, 24), 1 | 30 << 16);
@@ -293,32 +304,32 @@ mod tests {
             assert_eq!(translate_message(m.as_ptr()), 1);
             let c = next(hwnd);
             assert_eq!((field::<u32>(&c, 8), field::<usize>(&c, 16)), (input::WM_CHAR, 0x424));
-            input::on_event(&event(wayland::KEY, 0, 0, 0, 30, 0));
+            input::on_event(&event(backend::KEY, 0, 0, 0, 30, 0));
             let up = next(hwnd);
             assert_eq!(field::<u32>(&up, 8), input::WM_KEYUP);
             assert_eq!(field::<isize>(&up, 24) as u32 >> 30, 3);
 
             // Left button at (12, 34) with double-click detection.
-            input::on_event(&event(wayland::MOTION, 12, 34, 0, 0, 0));
+            input::on_event(&event(backend::MOTION, 12, 34, 0, 0, 0));
             assert_eq!(field::<u32>(&next(hwnd), 8), 0x200);
             for expected in [0x201u32, 0x202, 0x203] {
-                input::on_event(&event(wayland::BUTTON, (expected != 0x202) as i32, 12, 34, 0x110, 0));
+                input::on_event(&event(backend::BUTTON, (expected != 0x202) as i32, 12, 34, 0x110, 0));
                 let b = next(hwnd);
                 assert_eq!(field::<u32>(&b, 8), if expected == 0x203 { 0x201 } else { expected });
                 assert_eq!(field::<isize>(&b, 24), 34 << 16 | 12);
             }
-            input::on_event(&event(wayland::WHEEL, -120, 0, 0, 0, 0));
+            input::on_event(&event(backend::WHEEL, -120, 0, 0, 0, 0));
             let w = next(hwnd);
             assert_eq!((field::<u32>(&w, 8), (field::<usize>(&w, 16) >> 16) as u16 as i16), (0x20a, -120));
 
-            input::on_event(&event(wayland::CONFIGURE, 400, 250, 0, 0, 0));
+            input::on_event(&event(backend::CONFIGURE, 400, 250, 0, 0, 0));
             let s = next(hwnd);
             assert_eq!((field::<u32>(&s, 8), field::<isize>(&s, 24)), (window::WM_SIZE, 250 << 16 | 400));
             let mut rect = [0i32; 4];
             window::client_rect(hwnd, &mut rect);
             assert_eq!(rect, [0, 0, 400, 250]);
 
-            input::on_event(&event(wayland::CLOSE, 0, 0, 0, 0, 0));
+            input::on_event(&event(backend::CLOSE, 0, 0, 0, 0, 0));
             let close = next(hwnd);
             assert_eq!(field::<u32>(&close, 8), window::WM_CLOSE);
             dispatch_message(close.as_ptr()); // DefWindowProc destroys the window

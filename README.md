@@ -30,14 +30,30 @@ Direct3D 12 или 11 в Vulkan для PC (шейдеры DXIL/DXBC). Кальк
 
 ### Окна
 
-Окна верхнего уровня Win32 открываются как окна Wayland (`xdg-shell`). Рамку рисует
-композитор, поверхность Wayland служит клиентской областью окна. UPP переводит события
-клавиатуры, мыши, изменение размера и закрытие в сообщения `WM_KEYDOWN`, `WM_CHAR`,
+Окна верхнего уровня Win32 открываются как обычные окна рабочего стола. UPP переводит
+события клавиатуры, мыши, изменение размера и закрытие в сообщения `WM_KEYDOWN`, `WM_CHAR`,
 `WM_MOUSEMOVE`, `WM_SIZE` и `WM_CLOSE`. Очереди сообщений, `WndProc`, таймеры и
 `SendMessage` между потоками работают как в Windows. Изображение выводится через
 `StretchDIBits`. Окна UWP на `CoreWindow` пока не поддерживаются.
 
-Без сеанса Wayland или с `UPP_HEADLESS=1` окна существуют без отображения.
+| Окружение | Как открывается окно |
+| --- | --- |
+| KDE Plasma, wlroots-композиторы с `xdg-decoration` | Wayland, рамку рисует композитор |
+| GNOME, weston и другие без `xdg-decoration` | Wayland, UPP рисует заголовок с кнопками и рамку для изменения размера |
+| sway, Hyprland, niri, i3 и другие тайловые | Wayland без заголовка |
+| Xfce, Cinnamon, MATE и другие сеансы X11 | X11, рамку рисует оконный менеджер |
+| Без графического сеанса | Окна существуют без отображения |
+
+Курсор берётся из `wp_cursor_shape_v1` или из темы `XCURSOR_THEME`.
+`ShowCursor(FALSE)` скрывает его над окном.
+
+| Переменная | Значение |
+| --- | --- |
+| `UPP_BACKEND=wayland\|x11\|headless` | Выбрать способ вывода вместо автоматического |
+| `UPP_HEADLESS=1` | Не открывать окна |
+| `UPP_CSD=0\|1` | Отключить или включить заголовок UPP |
+| `UPP_LIBX11=/путь/libX11.so.6` | Указать libX11, если её не найти обычным способом |
+
 Чтобы попробовать ввод, запустите тестовое окно в интерактивном режиме.
 
 ```bash
@@ -68,6 +84,10 @@ touch target/window/interactive.txt
 ## Быстрый старт
 
 Для сборки нужны Linux x86-64, Git, Python 3.10+ и Rust 1.88+.
+Для окон нужны заголовки `wayland-client`, `wayland-cursor` и `xkbcommon`:
+`libwayland-dev libxkbcommon-dev` в Debian и Ubuntu, `wayland-devel libxkbcommon-devel`
+в Fedora, `wayland libxkbcommon` в Arch. Библиотека `libX11` нужна только в сеансах X11
+и загружается при запуске.
 Для тестовых EXE и DLL понадобятся MinGW-w64 и lld-link.
 На NixOS инструменты сборки доступны через Nix.
 

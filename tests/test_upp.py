@@ -122,6 +122,27 @@ class PackageTests(unittest.TestCase):
         log = self.call("run", path=ROOT / "target/window",
                         env={"WAYLAND_DISPLAY": socket, "UPP_HEADLESS": ""})
         self.assertIn("Wayland window", log)
+        # weston offers no xdg-decoration, so this also covers the client-side titlebar.
+        self.assertIn("decorations client side", log)
+        self.assertIn("window probe passed", log)
+
+    def test_window_on_x11_server(self):
+        xvfb = shutil.which("Xvfb")
+        if not xvfb:
+            self.skipTest("Xvfb is not installed")
+        read, write = os.pipe()
+        server = subprocess.Popen([xvfb, "-displayfd", str(write), "-screen", "0", "800x600x24", "-nolisten", "tcp"],
+                                  pass_fds=[write], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        os.close(write)
+        self.addCleanup(server.wait)
+        self.addCleanup(server.terminate)
+        with os.fdopen(read) as fd:
+            display = fd.readline().strip()
+        if not display:
+            self.skipTest("Xvfb did not start")
+        log = self.call("run", path=ROOT / "target/window",
+                        env={"DISPLAY": f":{display}", "UPP_BACKEND": "x11", "UPP_HEADLESS": ""})
+        self.assertIn("X11 window", log)
         self.assertIn("window probe passed", log)
 
 

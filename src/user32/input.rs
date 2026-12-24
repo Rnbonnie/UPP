@@ -1,7 +1,7 @@
 //! Converts Wayland input into Win32 messages and tracks key and button state.
 //! Virtual keys follow key positions, as Windows layouts do for letters and digits;
 //! characters come from the active xkb layout.
-use super::{queue, wayland as wl, window};
+use super::{backend as wl, queue, window};
 use std::sync::{
     atomic::{AtomicU8, AtomicUsize, Ordering},
     Mutex,

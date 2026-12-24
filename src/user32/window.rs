@@ -1,7 +1,7 @@
-//! Window classes and windows. Top-level windows get a Wayland toplevel whose
-//! surface is the client area; the compositor draws the frame.
-//! Lock order: never call a window procedure or the Wayland backend with STATE held.
-use super::{input, queue, wayland::Surface};
+//! Window classes and windows. Top-level windows get a host toplevel (Wayland or X11)
+//! whose surface is the client area; the compositor or window manager draws the frame.
+//! Lock order: never call a window procedure or the host backend with STATE held.
+use super::{backend::Surface, input, queue};
 use std::{
     collections::HashMap,
     ffi::CStr,
@@ -661,7 +661,6 @@ pub unsafe extern "win64" fn set_dibits_to_device(hdc: usize, dx: i32, dy: i32, 
 // --- Native handles for graphics APIs -------------------------------------------
 /// Host window behind an HWND, for vkCreateWaylandSurfaceKHR / vkCreateXlibSurfaceKHR.
 #[derive(Clone, Copy, Debug, PartialEq)]
-#[allow(dead_code)] // X11 is produced once the X11 backend lands.
 pub enum NativeWindow {
     Wayland { display: usize, surface: usize },
     X11 { display: usize, window: u64 },
@@ -675,8 +674,7 @@ pub fn native_window(hwnd: usize) -> Option<NativeWindow> {
     ensure_surface(hwnd);
     let surface = with(hwnd, |w| w.surface.clone()).flatten()?;
     surface.set_external(true);
-    let (display, surface) = surface.native();
-    Some(NativeWindow::Wayland { display, surface })
+    Some(surface.native())
 }
 /// Gives the surface back to UPP's own drawing (StretchDIBits, background fill).
 #[allow(dead_code)]

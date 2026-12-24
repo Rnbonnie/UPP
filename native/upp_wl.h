@@ -42,5 +42,7 @@ void upp_wl_present(UppWlWindow *w, const uint32_t *pixels, int width, int heigh
 void upp_wl_native(UppWlWindow *w, void **display, void **surface);
 /* While on, UPP stops attaching its own buffers so a swapchain can present. */
 void upp_wl_set_external(UppWlWindow *w, int on);
+/* Hides the pointer over guest windows (Win32 ShowCursor). */
+void upp_wl_show_cursor(int show);
 void upp_wl_destroy(UppWlWindow *w);
 #endif
