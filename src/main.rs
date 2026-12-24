@@ -1,5 +1,8 @@
 //! One trusted native AppX executable per Linux process. No AppContainer isolation.
 mod environment;
+#[path = "process.rs"]
+mod guest_process;
+mod package;
 mod trace;
 mod winrt;
 
@@ -27,6 +30,8 @@ pub fn lookup_gdk_export(dll: &str, name: &str) -> Option<usize> {
     winrt::lookup(dll, name)
         .or_else(|| environment::lookup(dll, name))
         .or_else(|| trace::lookup(dll, name))
+        .or_else(|| guest_process::lookup(dll, name))
+        .or_else(|| package::lookup(dll, name))
 }
 
 fn resolve(dll: &str, sym: &ImportSymbol) -> Option<usize> {
@@ -38,8 +43,8 @@ fn resolve(dll: &str, sym: &ImportSymbol) -> Option<usize> {
 
 fn host() -> Result<i32, Box<dyn std::error::Error>> {
     let args: Vec<_> = env::args().skip(1).collect();
-    let [mode, exe, app_id] = &args[..] else {
-        return Err("usage: upp-host inspect|run EXE APP_ID".into());
+    let [mode, exe, app_id, identity @ ..] = &args[..] else {
+        return Err("usage: upp-host inspect|run|run-pc EXE APP_ID [FULL_NAME FAMILY_NAME]".into());
     };
     if !matches!(mode.as_str(), "inspect" | "run" | "run-pc") {
         return Err("expected inspect or run".into());
@@ -113,6 +118,12 @@ fn host() -> Result<i32, Box<dyn std::error::Error>> {
     if pe.entry_point_rva == 0 || pe.entry_point_rva >= pe.size_of_image {
         return Err("invalid entry point".into());
     }
+    match identity {
+        [full, family] => package::set(full, family),
+        [] => (),
+        _ => return Err("expected full name and family name".into()),
+    }
+    guest_process::start();
     winrt::APP_ID.set(app_id.clone()).unwrap();
     let data = env::var_os("XDG_DATA_HOME")
         .map(PathBuf::from)

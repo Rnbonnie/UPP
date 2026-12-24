@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Read Windows package metadata and select the appropriate native PE host."""
 import argparse
-import os
+import json
 from pathlib import Path, PureWindowsPath
 import resource
 import shutil
@@ -66,7 +66,7 @@ def read_manifest(path, app_id):
     for dep in doc.findall("Dependencies/PackageDependency"):
         print(f"Dependency  {dep.get('Name')}  >= {dep.get('MinVersion', '?')}")
     desktop = entry == "Windows.FullTrustApplication" or behavior in ("packagedClassicApp", "win32App")
-    return gdk, desktop, app.get("Id", ""), target, exe
+    return gdk, desktop, app.get("Id", ""), target, identity.get("Name"), identity.get("Version"), exe
 
 
 def prepare_archive(package, directory, app_id):
@@ -116,7 +116,7 @@ def select(source, app_id):
 
 
 def invoke(args, info, exe):
-    gdk, desktop, app_id, target, _ = info
+    gdk, desktop, app_id, target, name, version, _ = info
     run = args.mode == "run"
     if exe is None:
         if run:
@@ -136,6 +136,21 @@ def invoke(args, info, exe):
             raise ValueError("Не задан Application Id")
         subprocess.run([NIX_RUN, "cargo", "build", "--locked", "--quiet"], cwd=ROOT, check=True)
         cmd = [ROOT / "target/debug/upp-host", "run-pc" if gdk and run else args.mode, exe, app_id]
+        if run:
+            folder = args.package.resolve()
+            if folder.is_file():
+                folder = folder.parent
+            metadata = local(folder, "package.json")
+            if metadata and metadata.stat().st_size <= 65536:
+                data = json.loads(metadata.read_text(encoding="utf-8-sig"))
+                if isinstance(data, dict) and "PackageFullName" in data:
+                    if data.get("Name") != name or data.get("Version") != version:
+                        raise ValueError("package.json и манифест относятся к разным сборкам")
+                    full = data["PackageFullName"]
+                    family = data.get("PackageFamilyName")
+                    if not all(isinstance(s, str) and s.startswith(f"{name}_") for s in (full, family)):
+                        raise ValueError("Некорректное имя пакета в package.json")
+                    cmd += [full, family]
     sys.stdout.flush()
     resource.setrlimit(resource.RLIMIT_CORE, (0, 0))
     return subprocess.run([NIX_RUN, "--no-coredump", *cmd],

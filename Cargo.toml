@@ -5,6 +5,7 @@ edition = "2021"
 rust-version = "1.88"
 
 [dependencies]
+libc = "0.2"
 tux-abi = { path = "../furry_femboy/linux/crates/tux-abi" }
 tux-crt = { path = "../furry_femboy/linux/crates/tux-crt" }
 tux-kernel = { path = "../furry_femboy/linux/crates/tux-kernel" }

@@ -1,3 +1,4 @@
+import json
 import shutil
 import subprocess
 import tempfile
@@ -37,6 +38,16 @@ class PackageTests(unittest.TestCase):
         path = ROOT / "target/dll-probe"
         self.assertIn("1 from local DLLs", self.call("inspect", path=path))
         self.assertIn("WinRT probe passed", self.call("run", path=path))
+
+    def test_exported_package_identity(self):
+        shutil.copytree(ROOT / "target/dll-probe", self.folder, dirs_exist_ok=True)
+        data = {"Name": "UPP.Probe", "Version": "1.0.0.0",
+                "PackageFullName": "UPP.Probe_1.0.0.0_x64__testid",
+                "PackageFamilyName": "UPP.Probe_testid"}
+        (self.folder / "package.json").write_text(json.dumps(data), encoding="utf-8-sig")
+        self.assertIn("UPP.Probe_testid", self.call("run"))
+        self.change('Version="1.0.0.0"', 'Version="1.2.0.0"')
+        self.call("run", code=1)
 
     def test_guest_observes_manifest_id(self):
         self.assertIn("WinRT probe passed", self.call("run"))
