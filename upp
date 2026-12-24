@@ -128,7 +128,7 @@ def invoke(args, info, exe):
     if gdk and target.casefold() != "pc":
         runner = TUX / "target/release/scarlett"
         if not runner.is_file():
-            raise ValueError("Сначала соберите tux-cli в соседнем проекте (см. README.md)")
+            raise ValueError(f"Для сборок Xbox требуется исполняемый файл {runner}")
         flags = ["--strict-stubs", "--timeout", str(args.timeout)] if run else ["--missing"]
         cmd = [runner, args.mode, *flags, exe]
     else:

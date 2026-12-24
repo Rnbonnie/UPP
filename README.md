@@ -4,11 +4,9 @@ UPP — эксперимент по запуску UWP-приложений на
 Цель проекта — выяснить, какую часть Windows Runtime (WinRT) нужно реализовать,
 чтобы обычное приложение из Microsoft Store смогло запуститься и открыть окно в Linux.
 
-Идея выросла из работы над [TuxCity](https://git.tatar/marwy/furry_femboy),
-слоем совместимости для Xbox Series X|S. UPP использует его загрузчик PE64,
-поддержку Windows x64 ABI, управление памятью и реализации части Win32 и CRT.
-Код приложения выполняется непосредственно на процессоре. Для текущих тестов
-Wine и Valve Proton не требуются.
+UPP загружает исполняемые файлы PE64 и библиотеки DLL, связывает их с реализациями
+функций Win32, CRT и WinRT и выполняет код приложения на процессоре x86-64.
+Для текущих тестов Wine и Valve Proton не требуются.
 
 [Основной репозиторий на git.tatar](https://git.tatar/rnoobb/UPP) · [Зеркало на GitHub](https://github.com/Rnbonnie/UPP)
 
@@ -31,8 +29,7 @@ Wine и Valve Proton не требуются.
 
 ## Почему здесь Minecraft
 
-Эксперимент начался с Minecraft Preview для Xbox Series. В её `MicrosoftGame.config`
-указана платформа `Scarlett`. У современной версии для Windows сохранилось имя
+У современной версии Minecraft для Windows сохранилось имя
 пакета `Microsoft.MinecraftUWP`, но [с версии 1.21.120 игра использует GDK](https://www.minecraft.net/en-us/article/minecraft--bedrock-edition-1-21-120).
 В проверенной сборке указана платформа `PC`, а приложение объявлено как
 `Windows.FullTrustApplication`.
@@ -42,18 +39,17 @@ Wine и Valve Proton не требуются.
 
 ## Быстрый старт
 
-Для сборки нужны Linux x86-64, Python 3.10+, Rust 1.88+ и окружение TuxCity.
-Для тестовых EXE и DLL понадобятся MinGW-w64 и lld-link. На NixOS скрипт
-`nix-run.sh` предоставляет окружение сборки.
+Для сборки нужны Linux x86-64, Git, Python 3.10+ и Rust 1.88+.
+Для тестовых EXE и DLL понадобятся MinGW-w64 и lld-link.
+На NixOS инструменты сборки доступны через Nix.
 
-Расположите оба репозитория в одном каталоге. UPP подключает пять Rust-крейтов
-и загрузчик DLL из соседнего проекта. Ниже указана проверенная ревизия.
+Скрипт `tools/setup-deps.sh` загружает исходники зависимостей в родительский
+каталог и оставляет существующие файлы без изменений.
 
 ```bash
-git clone --branch v2-arch https://git.tatar/marwy/furry_femboy.git
-git -C furry_femboy checkout 56a8ed30cdc462e36ddc7320ea57d51863a1fac1
-git clone https://git.tatar/rnoobb/UPP.git
+git clone https://github.com/Rnbonnie/UPP.git
 cd UPP
+./tools/setup-deps.sh
 python3 tests/test_upp.py -v
 ./upp inspect target/probe
 ./upp run target/probe
@@ -101,9 +97,3 @@ EXE и соседние DLL выполняются с правами текущ�
 При загрузке DLL и запуске PC GDK первый вызов отсутствующей функции завершает
 процесс с кодом 101. Список разрешённых импортов сам по себе не подтверждает
 совместимость приложения.
-
-Для сборок Xbox отдельно соберите `scarlett` из соседнего проекта.
-
-```bash
-(cd ../furry_femboy/linux && ./scripts/nix-run.sh cargo build --release --locked -p tux-cli)
-```
