@@ -271,19 +271,9 @@ unsafe extern "win64" fn write(fd: i32, buf: *const u8, n: u32) -> i32 {
     libc::write(fd, buf.cast(), n as usize) as i32
 }
 
-// --- USER32 on a single headless display --------------------------------
-static FOCUS: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
-unsafe extern "win64" fn cursor_pos(out: *mut [i32; 2]) -> i32 {
-    if out.is_null() { set_last_error(87); return 0; }
-    *out = [960, 540];
-    1
-}
-unsafe extern "win64" fn point_identity(hwnd: usize, p: *mut [i32; 2]) -> i32 { (hwnd != 0 && !p.is_null()) as i32 }
+// --- USER32 pieces without a window (windows themselves live in user32/) ----
 extern "win64" fn user_ok() -> i32 { 1 }
 extern "win64" fn user_zero() -> usize { 0 }
-extern "win64" fn get_dc(_hwnd: usize) -> usize { 0x4000_0001 }
-extern "win64" fn get_focus() -> usize { FOCUS.load(std::sync::atomic::Ordering::Relaxed) }
-extern "win64" fn set_focus(hwnd: usize) -> usize { FOCUS.swap(hwnd, std::sync::atomic::Ordering::Relaxed) }
 unsafe extern "win64" fn input_source(out: *mut [u32; 2]) -> i32 {
     if out.is_null() { set_last_error(87); return 0; }
     *out = [0, 0]; // IMDT_UNAVAILABLE, IMO_UNAVAILABLE
@@ -295,20 +285,6 @@ unsafe extern "win64" fn pointer_type(_id: u32, out: *mut u32) -> i32 {
     1
 }
 extern "win64" fn raw_input_data() -> u32 { set_last_error(6); u32::MAX }
-unsafe extern "win64" fn placement(hwnd: usize, out: *mut u32) -> i32 {
-    if hwnd == 0 || out.is_null() || *out != 44 { set_last_error(87); return 0; }
-    let mut rect = [0i32; 4];
-    tux_kernel::extra::win_get_client_rect(hwnd, &mut rect);
-    let data = [44u32, 0, 1, u32::MAX, u32::MAX, u32::MAX, u32::MAX];
-    ptr::copy_nonoverlapping(data.as_ptr(), out, 7);
-    ptr::copy_nonoverlapping(rect.as_ptr().cast(), out.add(7), 4);
-    1
-}
-unsafe extern "win64" fn window_thread(hwnd: usize, pid: *mut u32) -> u32 {
-    if hwnd == 0 { set_last_error(1400); return 0; }
-    if !pid.is_null() { *pid = tux_kernel::kernel32::win_get_current_process_id(); }
-    tux_kernel::threads::win_get_current_thread_id()
-}
 unsafe extern "win64" fn message_box_w(_hwnd: usize, text: *const u16, title: *const u16, _kind: u32) -> i32 {
     let s = |p: *const u16| if p.is_null() { String::new() } else { read_utf16(p) };
     eprintln!("[upp] MessageBox {:?}: {:?}", s(title), s(text));
@@ -404,20 +380,13 @@ pub fn lookup(dll: &str, name: &str) -> Option<usize> {
         "_get_osfhandle" if crt => osfhandle as _,
         "_write" if crt => write as _,
 
-        "GetCursorPos" if user => cursor_pos as _,
-        "ClientToScreen" | "ScreenToClient" if user => point_identity as _,
-        "ClipCursor" | "OpenClipboard" | "CloseClipboard" | "EmptyClipboard" | "ReleaseDC"
-        | "ReleaseCapture" | "TrackMouseEvent" | "RegisterRawInputDevices" if user => user_ok as _,
+        "ClipCursor" | "OpenClipboard" | "CloseClipboard" | "EmptyClipboard"
+        | "RegisterRawInputDevices" if user => user_ok as _,
         "GetClipboardData" | "IsClipboardFormatAvailable" | "SetClipboardData" | "GetMessageExtraInfo"
-        | "SetCapture" | "SetCursor" if user => user_zero as _,
-        "GetDC" if user => get_dc as _,
-        "GetFocus" if user => get_focus as _,
-        "SetFocus" if user => set_focus as _,
+        | "SetCursor" if user => user_zero as _,
         "GetCurrentInputMessageSource" if user => input_source as _,
         "GetPointerType" if user => pointer_type as _,
         "GetRawInputData" if user => raw_input_data as _,
-        "GetWindowPlacement" if user => placement as _,
-        "GetWindowThreadProcessId" if user => window_thread as _,
         "MessageBoxW" if user => message_box_w as _,
         "MessageBoxA" if user => message_box_a as _,
         "SystemParametersInfoW" if user => parameters_info as _,

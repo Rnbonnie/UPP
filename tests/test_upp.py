@@ -1,13 +1,16 @@
 import json
+import os
 import shutil
 import subprocess
 import tempfile
+import time
 import unittest
 import zipfile
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 UPP = ROOT / "upp"
+NIX_RUN = ROOT.parent / "furry_femboy/linux/scripts/nix-run.sh"
 PROBE = ROOT / "target/probe"
 
 
@@ -24,9 +27,10 @@ class PackageTests(unittest.TestCase):
         shutil.copytree(PROBE, self.folder)
         self.xml = self.folder / "AppxManifest.xml"
 
-    def call(self, mode, *flags, path=None, code=0):
+    def call(self, mode, *flags, path=None, code=0, env=None):
         proc = subprocess.run([UPP, mode, path or self.folder, *flags],
-                              capture_output=True, text=True, timeout=30)
+                              capture_output=True, text=True, timeout=30,
+                              env={**os.environ, **(env or {})})
         log = proc.stdout + proc.stderr
         self.assertEqual(proc.returncode, code, log)
         return log
@@ -92,6 +96,33 @@ class PackageTests(unittest.TestCase):
         self.assertIn("GDK", log)
         self.assertIn("PC", log)
         self.call("run", code=1)
+
+    def test_window_messages_headless(self):
+        log = self.call("run", path=ROOT / "target/window", env={"UPP_HEADLESS": "1"})
+        self.assertIn("window probe passed", log)
+        self.assertNotIn("Wayland window", log)
+
+    def test_window_on_wayland_compositor(self):
+        runtime = os.environ.get("XDG_RUNTIME_DIR")
+        if not runtime:
+            self.skipTest("XDG_RUNTIME_DIR is not set")
+        socket = f"upp-test-{os.getpid()}"
+        weston = subprocess.Popen([NIX_RUN, "weston", "--backend=headless", f"--socket={socket}",
+                                   "--idle-time=0"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        self.addCleanup(weston.wait)
+        self.addCleanup(weston.terminate)
+        for _ in range(100):
+            if Path(runtime, socket).exists():
+                break
+            if weston.poll() is not None:
+                self.skipTest("weston is unavailable")
+            time.sleep(0.1)
+        else:
+            self.skipTest("weston did not start")
+        log = self.call("run", path=ROOT / "target/window",
+                        env={"WAYLAND_DISPLAY": socket, "UPP_HEADLESS": ""})
+        self.assertIn("Wayland window", log)
+        self.assertIn("window probe passed", log)
 
 
 if __name__ == "__main__":

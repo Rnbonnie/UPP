@@ -1,8 +1,8 @@
 //! Single headless monitor matching the kernel's 1920x1080 client rectangle.
 const MONITOR:usize=0x20001;
-const DESKTOP:usize=0x10000;
-const WIDTH:i32=1920;
-const HEIGHT:i32=1080;
+pub(crate) const DESKTOP:usize=0x10000;
+pub(crate) const WIDTH:i32=1920;
+pub(crate) const HEIGHT:i32=1080;
 
 extern "win64" fn desktop()->usize{DESKTOP}
 extern "win64" fn dpi(hwnd:usize)->u32{if hwnd==0{0}else{96}}
@@ -49,9 +49,7 @@ pub fn lookup(dll:&str,name:&str)->Option<usize>{
         "PtInRect"=>contains as *const (),
         "IntersectRect"=>intersect as *const (),
         "MonitorFromRect"=>from_rect as *const (),
-        "CreateWindowExW"=>create as *const (),
         "LoadCursorW"|"LoadIconW"=>load_image as *const (),
-        "GetWindowRect"=>tux_kernel::extra::win_get_client_rect as *const (),
         "GetDpiForWindow"=>dpi as *const (),
         "GetSystemMetrics"=>metrics as *const (),
         "MonitorFromWindow"=>from_window as *const (),
@@ -62,7 +60,7 @@ pub fn lookup(dll:&str,name:&str)->Option<usize>{
 }
 
 // Non-client area at 96 DPI, using the same fixed metrics as GetSystemMetrics.
-unsafe extern "win64" fn adjust(rect:*mut [i32;4],style:u32,menu:i32,ex:u32)->i32{
+pub(crate) unsafe extern "win64" fn adjust(rect:*mut [i32;4],style:u32,menu:i32,ex:u32)->i32{
     if rect.is_null(){return 0;}
     let mut border=if style & 0x40000!=0 {metrics(32)} else if style & 0x400000!=0 || ex&1!=0 {metrics(7)} else if style&0x800000!=0{metrics(5)}else{0};
     if ex&0x200!=0 {border+=2;}
@@ -77,16 +75,6 @@ extern "win64" fn load_image(instance:usize,id:usize)->usize{
     if instance==0 && (32512..=32672).contains(&id){return 0x30000+id;}
     tux_abi::set_last_error(1814);
     0
-}
-
-unsafe extern "win64" fn create(ex:u32,class:usize,title:usize,style:u32,x:i32,y:i32,w:i32,h:i32,parent:usize,menu:usize,instance:usize,param:usize)->usize {
-    use std::ffi::CString;
-    let to_utf8=|v:usize|if v>65535{CString::new(tux_kernel::extra::read_utf16(v as *const u16)).ok()}else{None};
-    let c=to_utf8(class);
-    let t=to_utf8(title);
-    let hwnd=tux_kernel::extra::win_create_window_ex_a(ex,c.as_ref().map_or(class,|s|s.as_ptr() as usize),t.as_ref().map_or(title,|s|s.as_ptr() as usize),style,x,y,w,h,parent,menu,instance,param);
-    eprintln!("[upp] headless CreateWindowExW {w}x{h} -> {hwnd:#x}");
-    hwnd
 }
 
 type Rect=[i32;4];

@@ -15,6 +15,7 @@ mod loader_data;
 mod oleaut;
 mod package;
 mod trace;
+mod user32;
 mod vccorlib;
 mod win32;
 mod winrt;
@@ -56,7 +57,8 @@ pub fn lookup_gdk_export(dll: &str, name: &str) -> Option<usize> {
     if let Some(addr) = crt::lookup(dll, name) {
         return Some(addr);
     }
-    suspend::lookup(dll, name)
+    user32::lookup(dll, name)
+        .or_else(|| suspend::lookup(dll, name))
         .or_else(|| gameinput::lookup(dll, name))
         .or_else(|| winrt::lookup(dll, name))
         .or_else(|| oleaut::lookup(dll, name))

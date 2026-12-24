@@ -18,3 +18,11 @@ lld-link /dll /nodefaultlib /entry:DllMain /out:target/dll-probe/guest.dll \
 lld-link /nodefaultlib /entry:probe_entry /subsystem:windows /appcontainer \
   /out:target/dll-probe/Probe.exe target/dll-probe.obj target/guest.lib \
   "$("$cc" -print-file-name=libruntimeobject.a)" "$("$cc" -print-file-name=libkernel32.a)"
+
+mkdir -p target/window
+cp tests/window/MicrosoftGame.config target/window/
+"$cc" -O2 -Werror -c tests/window/window.c -o target/window.obj
+lld-link /nodefaultlib /entry:window_entry /subsystem:windows \
+  /out:target/window/WindowProbe.exe target/window.obj \
+  "$("$cc" -print-file-name=libuser32.a)" "$("$cc" -print-file-name=libgdi32.a)" \
+  "$("$cc" -print-file-name=libkernel32.a)"
