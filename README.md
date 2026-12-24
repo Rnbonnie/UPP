@@ -116,6 +116,23 @@ python3 tests/test_upp.py -v
 Команда тестирования собирает примеры в `target/`. При успешном запуске
 последняя команда выводит `WinRT probe passed`. Для этого не нужна установка Windows.
 
+### Nix
+
+Flake собирает UPP вместе с закреплённой ревизией TuxCity, локальная копия
+`../furry_femboy` для этого не нужна.
+
+```bash
+nix run git+https://git.tatar/rnoobb/UPP -- run путь/к/приложению
+nix build .#upp          # результат в ./result/bin/upp
+```
+
+`nix develop` даёт окружение для разработки: Rust, MinGW, lld-link, weston и Xvfb.
+Ему нужна копия `../furry_femboy` из `./tools/setup-deps.sh`, а `upp` и тесты внутри
+не используют `nix-run.sh`. Запускайте `nix develop` из git-репозитория, а не через `path:.`,
+иначе Nix скопирует в хранилище каталог `target/`.
+Чтобы собрать пакет с локальными изменениями TuxCity, добавьте
+`--override-input furry-femboy path:../furry_femboy`.
+
 ## Проверка своего приложения
 
 На Windows запустите PowerShell под пользователем, установившим приложение.

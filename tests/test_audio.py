@@ -10,6 +10,8 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 UPP = ROOT / "upp"
 NIX_RUN = ROOT.parent / "furry_femboy/linux/scripts/nix-run.sh"
+# Inside `nix develop` (or without Nix) tools are already on PATH.
+WRAP = [] if os.environ.get("IN_NIX_SHELL") or not NIX_RUN.exists() else [NIX_RUN]
 PROBE = ROOT / "target/audio"
 MINECRAFT = ROOT / "packages/Microsoft.MinecraftUWP_1.26.7101.0_x64__8wekyb3d8bbwe"
 
@@ -22,7 +24,7 @@ def audio_server():
 class AudioTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
-        subprocess.run([NIX_RUN, ROOT / "tests/audio/build.sh"], check=True)
+        subprocess.run([*WRAP, ROOT / "tests/audio/build.sh"], check=True)
 
     def run_probe(self, folder, **env):
         proc = subprocess.run([UPP, "run", folder], capture_output=True, text=True, timeout=60,

@@ -2,6 +2,7 @@
 """Read Windows package metadata and select the appropriate native PE host."""
 import argparse
 import json
+import os
 from pathlib import Path, PureWindowsPath
 import resource
 import shutil
@@ -14,7 +15,16 @@ import zipfile
 ROOT = Path(__file__).resolve().parent
 TUX = ROOT.parent / "furry_femboy" / "linux"
 NIX_RUN = TUX / "scripts/nix-run.sh"
+# A prebuilt host (the Nix package sets this); otherwise the checkout is built on demand.
+HOST = os.environ.get("UPP_HOST")
 CONFIGS = ("MicrosoftGame.config", "AppxManifest.xml")
+
+
+def nix_run(*flags):
+    """TuxCity's Nix wrapper, unless already inside a Nix shell or on a distro without it."""
+    if os.environ.get("IN_NIX_SHELL") or not NIX_RUN.exists():
+        return []
+    return [NIX_RUN, *flags]
 
 
 def local(root, name):
@@ -134,8 +144,10 @@ def invoke(args, info, exe):
     else:
         if run and not app_id and not gdk:
             raise ValueError("Не задан Application Id")
-        subprocess.run([NIX_RUN, "cargo", "build", "--locked", "--quiet"], cwd=ROOT, check=True)
-        cmd = [ROOT / "target/debug/upp-host", "run-pc" if gdk and run else args.mode, exe, app_id]
+        if not HOST:
+            subprocess.run([*nix_run(), "cargo", "build", "--locked", "--quiet"], cwd=ROOT, check=True)
+        host = HOST or ROOT / "target/debug/upp-host"
+        cmd = [host, "run-pc" if gdk and run else args.mode, exe, app_id]
         if run:
             folder = args.package.resolve()
             if folder.is_file():
@@ -153,7 +165,7 @@ def invoke(args, info, exe):
                     cmd += [full, family]
     sys.stdout.flush()
     resource.setrlimit(resource.RLIMIT_CORE, (0, 0))
-    return subprocess.run([NIX_RUN, "--no-coredump", *cmd],
+    return subprocess.run([*nix_run("--no-coredump"), *cmd],
                           timeout=args.timeout + 3 if run else None).returncode
 
 

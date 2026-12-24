@@ -1,0 +1,46 @@
+{
+  "nodes": {
+    "furry-femboy": {
+      "flake": false,
+      "locked": {
+        "lastModified": 1798055031,
+        "narHash": "sha256-AHmTEe1yoNz59ORkddseCoKKAB+oF/4WqPT2oPwXmYI=",
+        "ref": "v2-arch",
+        "rev": "56a8ed30cdc462e36ddc7320ea57d51863a1fac1",
+        "revCount": 357,
+        "type": "git",
+        "url": "https://git.tatar/marwy/furry_femboy.git"
+      },
+      "original": {
+        "ref": "v2-arch",
+        "rev": "56a8ed30cdc462e36ddc7320ea57d51863a1fac1",
+        "type": "git",
+        "url": "https://git.tatar/marwy/furry_femboy.git"
+      }
+    },
+    "nixpkgs": {
+      "locked": {
+        "lastModified": 1796878850,
+        "narHash": "sha256-TlmpqH6o1ciXoNPdBIHY8RT2AiH9EOpE5wBr7PCz4eI=",
+        "owner": "NixOS",
+        "repo": "nixpkgs",
+        "rev": "aa994752b26810444f71141fd14eb427c0748824",
+        "type": "github"
+      },
+      "original": {
+        "owner": "NixOS",
+        "ref": "nixos-unstable",
+        "repo": "nixpkgs",
+        "type": "github"
+      }
+    },
+    "root": {
+      "inputs": {
+        "furry-femboy": "furry-femboy",
+        "nixpkgs": "nixpkgs"
+      }
+    }
+  },
+  "root": "root",
+  "version": 7
+}

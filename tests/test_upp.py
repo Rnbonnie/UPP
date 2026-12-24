@@ -11,14 +11,15 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 UPP = ROOT / "upp"
 NIX_RUN = ROOT.parent / "furry_femboy/linux/scripts/nix-run.sh"
+# Inside `nix develop` (or without Nix) tools are already on PATH.
+WRAP = [] if os.environ.get("IN_NIX_SHELL") or not NIX_RUN.exists() else [NIX_RUN]
 PROBE = ROOT / "target/probe"
 
 
 class PackageTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
-        subprocess.run([ROOT.parent / "furry_femboy/linux/scripts/nix-run.sh",
-                        ROOT / "tests/build-probe.sh"], check=True)
+        subprocess.run([*WRAP, ROOT / "tests/build-probe.sh"], check=True)
 
     def setUp(self):
         tmp = tempfile.TemporaryDirectory()
@@ -107,7 +108,7 @@ class PackageTests(unittest.TestCase):
         if not runtime:
             self.skipTest("XDG_RUNTIME_DIR is not set")
         socket = f"upp-test-{os.getpid()}"
-        weston = subprocess.Popen([NIX_RUN, "weston", "--backend=headless", f"--socket={socket}",
+        weston = subprocess.Popen([*WRAP, "weston", "--backend=headless", f"--socket={socket}",
                                    "--idle-time=0"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
         self.addCleanup(weston.wait)
         self.addCleanup(weston.terminate)
