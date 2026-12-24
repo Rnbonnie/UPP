@@ -67,6 +67,8 @@ struct Window {
     paint: bool,
     track_leave: bool,
     fullscreen: bool,
+    /// A graphics API presents to the surface; it survives ShowWindow(SW_HIDE).
+    external: bool,
     surface: Option<Arc<Surface>>,
     frame: Option<Frame>,
 }
@@ -239,7 +241,7 @@ unsafe fn create(ex: u32, class: usize, title: usize, style: u32, x: i32, y: i32
             client: ((w - nc[0] - nc[2]).max(0), (h - nc[1] - nc[3]).max(0)),
             text, user_data: 0, id: if style & WS_CHILD != 0 { menu as isize } else { 0 },
             instance, extra: vec![0; cls.wnd_extra], visible: false, enabled: true, paint: false,
-            track_leave: false, fullscreen: false, surface: None, frame: None,
+            track_leave: false, fullscreen: false, external: false, surface: None, frame: None,
         });
         (hwnd, cls)
     };
@@ -372,10 +374,11 @@ pub fn is_unicode(hwnd: usize) -> bool { with(hwnd, |w| w.unicode).unwrap_or(tru
 // --- Visibility, geometry, surfaces --------------------------------------------
 fn ensure_surface(hwnd: usize) {
     let Some((title, (cw, ch), fill, full)) = with(hwnd, |w| {
-        (top_level(w) && w.visible && w.surface.is_none()).then(|| (w.text.clone(), w.client, fill_colour(w.class.brush), w.fullscreen))
+        (top_level(w) && (w.visible || w.external) && w.surface.is_none()).then(|| (w.text.clone(), w.client, fill_colour(w.class.brush), w.fullscreen))
     }).flatten() else { return };
     let Some(surface) = Surface::create(hwnd, &title, cw.max(1), ch.max(1), fill).map(Arc::new) else { return };
     if full { surface.set_fullscreen(true); }
+    if with(hwnd, |w| w.external) == Some(true) { surface.set_external(true); }
     let frame = with(hwnd, |w| { w.surface = Some(surface.clone()); w.frame.as_ref().map(|f| (f.pixels.clone(), f.width, f.height)) }).flatten();
     if let Some((pixels, fw, fh)) = frame { surface.present(&pixels, fw, fh); }
 }
@@ -401,7 +404,7 @@ pub extern "win64" fn show(hwnd: usize, cmd: i32) -> i32 {
             call(hwnd, 7, 0, 0);    // WM_SETFOCUS
         }
     } else {
-        let surface = with(hwnd, |w| w.surface.take()).flatten();
+        let surface = with(hwnd, |w| if w.external { None } else { w.surface.take() }).flatten();
         drop(surface);
     }
     if let Some(tid) = owner(hwnd) { queue::wake(tid); }
@@ -654,3 +657,34 @@ pub unsafe extern "win64" fn set_dibits_to_device(hdc: usize, dx: i32, dy: i32, 
                                                   _start: u32, _lines: u32, bits: *const u8, info: *const u8, usage: u32) -> i32 {
     stretch_dibits(hdc, dx, dy, w as i32, h as i32, sx, sy, w as i32, h as i32, bits, info, usage, 0xcc0020)
 }
+
+// --- Native handles for graphics APIs -------------------------------------------
+/// Host window behind an HWND, for vkCreateWaylandSurfaceKHR / vkCreateXlibSurfaceKHR.
+#[derive(Clone, Copy, Debug, PartialEq)]
+#[allow(dead_code)] // X11 is produced once the X11 backend lands.
+pub enum NativeWindow {
+    Wayland { display: usize, surface: usize },
+    X11 { display: usize, window: u64 },
+}
+
+/// Hands the window's surface to a swapchain. UPP then stops drawing into it, and
+/// the surface exists from now on even while the window is hidden. None when headless.
+#[allow(dead_code)]
+pub fn native_window(hwnd: usize) -> Option<NativeWindow> {
+    with(hwnd, |w| w.external = true)?;
+    ensure_surface(hwnd);
+    let surface = with(hwnd, |w| w.surface.clone()).flatten()?;
+    surface.set_external(true);
+    let (display, surface) = surface.native();
+    Some(NativeWindow::Wayland { display, surface })
+}
+/// Gives the surface back to UPP's own drawing (StretchDIBits, background fill).
+#[allow(dead_code)]
+pub fn release_native_window(hwnd: usize) {
+    if let Some(s) = with(hwnd, |w| { w.external = false; w.surface.clone() }).flatten() {
+        s.set_external(false);
+    }
+}
+/// Current client area size in pixels.
+#[allow(dead_code)]
+pub fn client_size(hwnd: usize) -> Option<(i32, i32)> { with(hwnd, |w| w.client) }

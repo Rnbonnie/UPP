@@ -38,5 +38,9 @@ void upp_wl_set_fullscreen(UppWlWindow *w, int on);
 void upp_wl_resize(UppWlWindow *w, int width, int height);
 /* Copies a top-down BGRX image into the window and commits it. */
 void upp_wl_present(UppWlWindow *w, const uint32_t *pixels, int width, int height, int stride);
+/* wl_display and wl_surface for a Vulkan VK_KHR_wayland_surface. */
+void upp_wl_native(UppWlWindow *w, void **display, void **surface);
+/* While on, UPP stops attaching its own buffers so a swapchain can present. */
+void upp_wl_set_external(UppWlWindow *w, int on);
 void upp_wl_destroy(UppWlWindow *w);
 #endif

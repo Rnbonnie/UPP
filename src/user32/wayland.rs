@@ -34,6 +34,9 @@ unsafe extern "C" {
     fn upp_wl_set_fullscreen(w: *mut Native, on: i32);
     fn upp_wl_resize(w: *mut Native, width: i32, height: i32);
     fn upp_wl_present(w: *mut Native, pixels: *const u32, width: i32, height: i32, stride: i32);
+    #[allow(dead_code)]
+    fn upp_wl_native(w: *mut Native, display: *mut usize, surface: *mut usize);
+    fn upp_wl_set_external(w: *mut Native, on: i32);
     fn upp_wl_destroy(w: *mut Native);
 }
 
@@ -62,6 +65,14 @@ fn text(s: &str) -> CString {
 }
 
 impl Surface {
+    /// (wl_display, wl_surface) pointers.
+    #[allow(dead_code)]
+    pub fn native(&self) -> (usize, usize) {
+        let (mut d, mut s) = (0, 0);
+        unsafe { upp_wl_native(self.0, &mut d, &mut s) };
+        (d, s)
+    }
+    pub fn set_external(&self, on: bool) { unsafe { upp_wl_set_external(self.0, on as i32) } }
     pub fn create(hwnd: usize, title: &str, width: i32, height: i32, fill: u32) -> Option<Surface> {
         if !connected() {
             return None;

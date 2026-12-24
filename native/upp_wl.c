@@ -74,6 +74,7 @@ struct UppWlWindow {
     struct wl_proxy *xdg_surface, *toplevel, *deco;
     Buffer buffers[2];
     int configured, width, height, want_width, want_height;
+    int external; /* a Vulkan swapchain owns the surface's buffers */
     uint32_t fill;
     uint32_t *image; /* last presented frame, scaled 1:1, or NULL */
     int image_width, image_height;
@@ -157,6 +158,7 @@ static int alloc_buffer(Buffer *b, int width, int height) {
 
 /* Draws the last frame (or the fill colour) and commits. Called with g.lock held. */
 static void redraw(UppWlWindow *w) {
+    if (w->external) return;
     if (!w->configured || w->width <= 0 || w->height <= 0) return;
     Buffer *b = !w->buffers[0].busy ? &w->buffers[0] : !w->buffers[1].busy ? &w->buffers[1] : NULL;
     if (!b) return; /* both in use: the compositor releases one before the next frame */
@@ -470,6 +472,18 @@ void upp_wl_present(UppWlWindow *w, const uint32_t *pixels, int width, int heigh
         for (int y = 0; y < height; y++)
             memcpy(w->image + (size_t)y * (size_t)width, (const char *)pixels + (size_t)y * (size_t)stride, (size_t)width * 4);
     redraw(w);
+    pthread_mutex_unlock(&g.lock);
+}
+
+void upp_wl_native(UppWlWindow *w, void **display, void **surface) {
+    *display = g.display;
+    *surface = w->surface;
+}
+
+void upp_wl_set_external(UppWlWindow *w, int on) {
+    pthread_mutex_lock(&g.lock);
+    w->external = on;
+    if (!on) redraw(w);
     pthread_mutex_unlock(&g.lock);
 }
 
