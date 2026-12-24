@@ -357,6 +357,7 @@ pub(crate) unsafe extern "win64" fn factory(class: H, iid: *const Guid, out: *mu
             let norm = tux_kernel::registry::normalize_dll_name(dll_path);
             if let Some(module) = mgr.get_or_load_companion(&norm) {
                 mgr.initialize_pending_dlls();
+                crate::tls_sync::after_load(module.image.base);
                 let sym = tux_pe::ImportSymbol::Name {
                     hint: 0,
                     name: "DllGetActivationFactory".into(),

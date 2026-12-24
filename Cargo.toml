@@ -12,3 +12,7 @@ tux-kernel = { path = "../furry_femboy/linux/crates/tux-kernel" }
 tux-pe = { path = "../furry_femboy/linux/crates/tux-pe" }
 tux-vmm = { path = "../furry_femboy/linux/crates/tux-vmm" }
 game-runtime = { package = "tux-gdk", path = "../furry_femboy/linux/crates/tux-gdk" }
+sha1 = { version = "0.10", default-features = false }
+sha2 = { version = "0.10", default-features = false }
+md-5 = { version = "0.10", default-features = false }
+num-bigint = { version = "0.4", default-features = false }

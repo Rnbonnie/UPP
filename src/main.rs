@@ -1,5 +1,6 @@
 //! One trusted native AppX executable per Linux process. No AppContainer isolation.
 mod audio;
+mod bcrypt;
 mod crt;
 mod display;
 mod random;
@@ -13,10 +14,12 @@ mod folders;
 #[path = "process.rs"]
 mod guest_process;
 mod loader_data;
+mod mapping;
 mod oleaut;
 mod package;
 mod call_trace;
 mod throw_trace;
+mod tls_sync;
 mod trace;
 mod user32;
 mod vccorlib;
@@ -65,8 +68,11 @@ pub fn lookup_gdk_export(dll: &str, name: &str) -> Option<usize> {
     if let Some(addr) = crt::lookup(dll, name) {
         return Some(addr);
     }
-    throw_trace::lookup(dll, name)
+    tls_sync::lookup(dll, name)
+        .or_else(|| throw_trace::lookup(dll, name))
         .or_else(|| user32::lookup(dll, name))
+        .or_else(|| bcrypt::lookup(dll, name))
+        .or_else(|| mapping::lookup(dll, name))
         .or_else(|| suspend::lookup(dll, name))
         .or_else(|| vulkan::loader::lookup(dll, name))
         .or_else(|| gameinput::lookup(dll, name))

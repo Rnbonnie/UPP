@@ -263,13 +263,6 @@ unsafe extern "win64" fn osfhandle(fd: i32) -> isize {
         _ => { tux_crt::runtime::crt_set_errno(libc::EBADF); -1 }
     }
 }
-unsafe extern "win64" fn write(fd: i32, buf: *const u8, n: u32) -> i32 {
-    if !matches!(fd, 1 | 2) || (buf.is_null() && n != 0) {
-        tux_crt::runtime::crt_set_errno(libc::EBADF);
-        return -1;
-    }
-    libc::write(fd, buf.cast(), n as usize) as i32
-}
 
 // --- USER32 pieces without a window (windows themselves live in user32/) ----
 extern "win64" fn user_ok() -> i32 { 1 }
@@ -378,7 +371,6 @@ pub fn lookup(dll: &str, name: &str) -> Option<usize> {
         "getenv_s" if crt => getenv_s as _,
         "__stdio_common_vfprintf_s" if crt => tux_crt::lookup_symbol("__stdio_common_vfprintf")? as _,
         "_get_osfhandle" if crt => osfhandle as _,
-        "_write" if crt => write as _,
 
         "ClipCursor" | "OpenClipboard" | "CloseClipboard" | "EmptyClipboard"
         | "RegisterRawInputDevices" if user => user_ok as _,
