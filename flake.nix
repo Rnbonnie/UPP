@@ -9,9 +9,10 @@
       url = "git+https://git.tatar/marwy/furry_femboy.git?ref=v2-arch&rev=56a8ed30cdc462e36ddc7320ea57d51863a1fac1";
       flake = false;
     };
-    # Downloads free Microsoft Store apps for `upp install` and `upp run <ProductId>`.
+    # Downloads free Microsoft Store apps for `upp search`, `upp install` and
+    # `upp run <ProductId>`; installed together with upp as the `w4t` command.
     winget4tux = {
-      url = "git+https://git.tatar/rnoobb/winget4tux";
+      url = "git+https://git.tatar/rnoobb/winget4tux?ref=main&rev=b1223b45f42a60dde2b95a47ee08f64182529fec";
       inputs.nixpkgs.follows = "nixpkgs";
     };
   };
@@ -73,6 +74,7 @@
         nativeBuildInputs = [ pkgs.makeWrapper ];
         buildInputs = [ pkgs.python3 ];
         dontBuild = true;
+        passthru = { inherit upp-host; winget4tux = w4t; };
         installPhase = ''
           runHook preInstall
           install -Dm755 upp $out/libexec/upp/upp
@@ -81,7 +83,9 @@
             --set UPP_HOST ${upp-host}/bin/upp-host \
             --prefix LD_LIBRARY_PATH : ${lib.makeLibraryPath runtimeLibs} \
             --set-default UPP_LIBX11 ${libX11} \
-            --set-default UPP_WINGET4TUX ${w4t}/libexec/winget4tux
+            --set-default UPP_WINGET4TUX ${w4t}/libexec/winget4tux \
+            --prefix PATH : ${w4t}/bin
+          ln -s ${w4t}/bin/w4t $out/bin/w4t
           runHook postInstall
         '';
         meta = {
@@ -95,6 +99,7 @@
       packages.${system} = {
         default = upp;
         inherit upp upp-host;
+        winget4tux = w4t;
       };
 
       apps.${system}.default = {

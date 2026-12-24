@@ -169,6 +169,11 @@ nix run git+https://git.tatar/rnoobb/UPP -- run 9WZDNCRFHVN5    # из Store
 nix build .#upp          # результат в ./result/bin/upp
 ```
 
+winget4tux тоже входит во flake как зависимость с закреплённой ревизией. Пакет UPP
+устанавливает вместе с `upp` и команду `w4t`, а `nix build .#winget4tux` собирает её отдельно.
+Чтобы перейти на новую ревизию TuxCity или winget4tux, поменяйте `rev` во `flake.nix`
+и выполните `nix flake lock`.
+
 `nix develop` даёт окружение для разработки: Rust, MinGW, lld-link, weston и Xvfb.
 Ему нужна копия `../furry_femboy` из `./tools/setup-deps.sh`, а `upp` и тесты внутри
 не используют `nix-run.sh`. Запускайте `nix develop` из git-репозитория, а не через `path:.`,

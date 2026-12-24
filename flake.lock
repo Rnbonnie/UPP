@@ -50,13 +50,15 @@
       "locked": {
         "lastModified": 1798100993,
         "narHash": "sha256-3MwQw7LRLzySMowjQQdUngmHLbxNm8zt3TA9oZTRrxM=",
-        "ref": "refs/heads/main",
+        "ref": "main",
         "rev": "b1223b45f42a60dde2b95a47ee08f64182529fec",
         "revCount": 2,
         "type": "git",
         "url": "https://git.tatar/rnoobb/winget4tux"
       },
       "original": {
+        "ref": "main",
+        "rev": "b1223b45f42a60dde2b95a47ee08f64182529fec",
         "type": "git",
         "url": "https://git.tatar/rnoobb/winget4tux"
       }
