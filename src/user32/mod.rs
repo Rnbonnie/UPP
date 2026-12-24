@@ -7,6 +7,7 @@ mod window;
 #[allow(unused_imports)] // API for graphics backends (Vulkan swapchains)
 pub use window::{client_size, native_window, release_native_window, NativeWindow};
 use queue::Msg;
+pub use queue::tick;
 use std::sync::atomic::Ordering;
 use tux_abi::set_last_error;
 

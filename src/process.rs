@@ -144,6 +144,17 @@ fn image_region(addr:usize)->Option<(usize,usize,u32)>{
 // A single reservation can contain separately committed or decommitted runs.
 // Validate the whole range before committing each run through the VMM.
 extern "win64" fn virtual_alloc(addr:usize,size:usize,flags:u32,protect:u32)->usize {
+    let rc=virtual_alloc_inner(addr,size,flags,protect);
+    if std::env::var_os("UPP_TRACE_VALLOC").is_some() {
+        static N:std::sync::atomic::AtomicU64=std::sync::atomic::AtomicU64::new(0);
+        let n=N.fetch_add(1,std::sync::atomic::Ordering::Relaxed);
+        if rc==0 || n<40 {
+            eprintln!("[upp] VirtualAlloc({addr:#x}, {size:#x}, {flags:#x}, {protect:#x}) -> {rc:#x} err={}", tux_abi::get_last_error());
+        }
+    }
+    rc
+}
+extern "win64" fn virtual_alloc_inner(addr:usize,size:usize,flags:u32,protect:u32)->usize {
     use tux_vmm::{VirtualMemoryManager, MEM_COMMIT,PAGE_SIZE,align_down};
     let vmm=VirtualMemoryManager::global();
     if flags!=MEM_COMMIT || addr==0 || size==0 {

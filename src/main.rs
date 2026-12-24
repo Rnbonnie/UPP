@@ -15,6 +15,8 @@ mod guest_process;
 mod loader_data;
 mod oleaut;
 mod package;
+mod call_trace;
+mod throw_trace;
 mod trace;
 mod user32;
 mod vccorlib;
@@ -49,6 +51,9 @@ unsafe extern "win64" fn xgr_init_wrapper(a: usize, b: usize, c: usize, d: usize
 }
 
 pub fn lookup_gdk_export(dll: &str, name: &str) -> Option<usize> {
+    if let Some(stub) = call_trace::wrap(dll, name) {
+        return Some(stub);
+    }
     if normalize_dll_name(dll) == "xgameruntime.dll" {
         let addr = game_runtime::lookup_gdk_export(dll, name)?;
         if matches!(name, "InitializeApiImpl" | "InitializeApiImplEx" | "InitializeApiImplEx2") {
@@ -60,7 +65,8 @@ pub fn lookup_gdk_export(dll: &str, name: &str) -> Option<usize> {
     if let Some(addr) = crt::lookup(dll, name) {
         return Some(addr);
     }
-    user32::lookup(dll, name)
+    throw_trace::lookup(dll, name)
+        .or_else(|| user32::lookup(dll, name))
         .or_else(|| suspend::lookup(dll, name))
         .or_else(|| vulkan::loader::lookup(dll, name))
         .or_else(|| gameinput::lookup(dll, name))

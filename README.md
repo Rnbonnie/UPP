@@ -122,6 +122,11 @@ UPP реализует GameInput API v2. Файлы `GameInputRedist.dll` и `Ga
 | `UPP_SAMPLE=<сек>` | Адрес выполнения главного потока и адреса возврата в виде `модуль+смещение` |
 | `UPP_TRACE_REGISTRY=1` | Отсутствующие ключи и значения реестра |
 | `UPP_TRACE_WAIT=1` | Вызовы `WaitForMultipleObjectsEx` |
+| `UPP_TRACE_CALLS=1` | Каждые 5 с — самые частые вызовы функций UPP и TuxCity из гостя, а также `GetProcAddress` |
+| `UPP_TRACE_THROW=1` | Число управляемых исключений .NET Native по местам `throw` |
+| `UPP_TRACE_WINRT=1` | Каждый запрос фабрики WinRT: класс и интерфейс |
+| `UPP_TRACE_SUSPEND=1` | Частота `SuspendThread` (остановки потоков сборщиком мусора) |
+| `UPP_TRACE_VALLOC=1` | Первые вызовы `VirtualAlloc` и все неудачные |
 
 ## Почему здесь Minecraft
 

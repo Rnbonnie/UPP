@@ -93,6 +93,9 @@ unsafe extern "win64" fn load_ex_a(name: *const i8, file: usize, flags: u32) -> 
     std::mem::transmute::<usize, unsafe extern "win64" fn(*const i8, usize, u32) -> usize>(NEXT.load_ex_a)(name, file, flags)
 }
 unsafe extern "win64" fn proc_address(module: usize, name: usize) -> usize {
+    if crate::call_trace::enabled() && name >= 0x10000 {
+        eprintln!("[upp] GetProcAddress({module:#x}, {:?})", CStr::from_ptr(name as *const i8));
+    }
     if module != MODULE {
         return std::mem::transmute::<usize, unsafe extern "win64" fn(usize, usize) -> usize>(NEXT.proc_address)(module, name);
     }

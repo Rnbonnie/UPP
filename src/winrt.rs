@@ -306,6 +306,11 @@ pub(crate) unsafe extern "win64" fn factory(class: H, iid: *const Guid, out: *mu
     }
     *out = ptr::null();
     let text = slice::from_raw_parts(raw(class, ptr::null_mut()), length(class) as usize);
+    if std::env::var_os("UPP_TRACE_WINRT").is_some() {
+        static CALLS: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+        let n = CALLS.fetch_add(1, std::sync::atomic::Ordering::Relaxed) + 1;
+        eprintln!("[upp] activation #{n} {} {:02x?}", String::from_utf16_lossy(text), iid.as_ref());
+    }
     if current_apartment().is_none() {
         eprintln!(
             "[upp] RoGetActivationFactory before Co/RoInitialize: {}",

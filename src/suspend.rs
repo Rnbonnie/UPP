@@ -139,7 +139,15 @@ fn send(tid: u32, slot: &Arc<Slot>) -> bool {
     }
 }
 
+static SUSPENDS: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+
 extern "win64" fn suspend(handle: usize) -> u32 {
+    if std::env::var_os("UPP_TRACE_SUSPEND").is_some() {
+        let n = SUSPENDS.fetch_add(1, Ordering::Relaxed) + 1;
+        if n.is_power_of_two() || n % 1000 == 0 {
+            eprintln!("[upp] SuspendThread #{n} at {} ms", crate::user32::tick());
+        }
+    }
     let Some((tid, slot)) = lookup_target(handle) else {
         return tux_kernel::threads::win_suspend_thread(handle);
     };
