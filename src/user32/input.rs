@@ -3,7 +3,7 @@
 //! characters come from the active xkb layout.
 use super::{backend as wl, queue, window};
 use std::sync::{
-    atomic::{AtomicU8, AtomicUsize, Ordering},
+    atomic::{AtomicI64, AtomicU8, AtomicUsize, Ordering},
     Mutex,
 };
 
@@ -23,6 +23,11 @@ static CURSOR: Mutex<(usize, i32, i32)> = Mutex::new((0, 0, 0));
 static LAST_CLICK: Mutex<(u32, u32, i32, i32)> = Mutex::new((0, 0, 0, 0));
 pub static FOCUS: AtomicUsize = AtomicUsize::new(0);
 pub static CAPTURE: AtomicUsize = AtomicUsize::new(0);
+/// Pointer motion in pixels within one window and wheel in WHEEL_DELTA units, summed since start.
+static MOTION: [AtomicI64; 4] = [const { AtomicI64::new(0) }; 4];
+
+/// Accumulated (motion x, motion y, wheel x, wheel y) for raw-input style consumers.
+pub fn mouse_totals() -> [i64; 4] { std::array::from_fn(|i| MOTION[i].load(Ordering::Relaxed)) }
 
 /// GetKeyState bits: 0x80 down, 0x01 toggled.
 pub fn key_state(vk: u8) -> u8 { KEYS[vk as usize].load(Ordering::Relaxed) }
@@ -120,7 +125,11 @@ pub extern "C" fn on_event(e: *const wl::Event) {
         wl::CLOSE => { queue::post(hwnd, window::WM_CLOSE, 0, 0); }
         wl::FOCUS => focus(hwnd, e.a != 0),
         wl::MOTION => {
-            *CURSOR.lock().unwrap() = (hwnd, e.a, e.b);
+            let (last, x, y) = std::mem::replace(&mut *CURSOR.lock().unwrap(), (hwnd, e.a, e.b));
+            if last == hwnd {
+                MOTION[0].fetch_add((e.a - x) as i64, Ordering::Relaxed);
+                MOTION[1].fetch_add((e.b - y) as i64, Ordering::Relaxed);
+            }
             queue::post_coalesced(target(hwnd), WM_MOUSEMOVE, mouse_keys(), point(e.a, e.b));
         }
         wl::LEAVE => {
@@ -130,6 +139,8 @@ pub extern "C" fn on_event(e: *const wl::Event) {
         }
         wl::BUTTON => button(hwnd, e.code, e.a != 0, e.b, e.c),
         wl::WHEEL => {
+            MOTION[2].fetch_add(e.b as i64, Ordering::Relaxed);
+            MOTION[3].fetch_add(e.a as i64, Ordering::Relaxed);
             let (_, x, y) = cursor();
             let (sx, sy) = window::client_to_screen(hwnd, x, y);
             for (delta, msg) in [(e.a, WM_MOUSEWHEEL), (e.b, WM_MOUSEHWHEEL)] {

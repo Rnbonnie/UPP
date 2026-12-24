@@ -26,3 +26,10 @@ lld-link /nodefaultlib /entry:window_entry /subsystem:windows \
   /out:target/window/WindowProbe.exe target/window.obj \
   "$("$cc" -print-file-name=libuser32.a)" "$("$cc" -print-file-name=libgdi32.a)" \
   "$("$cc" -print-file-name=libkernel32.a)"
+
+mkdir -p target/gameinput
+cp tests/gameinput/MicrosoftGame.config target/gameinput/
+"$cc" -O2 -Werror -c tests/gameinput/gameinput.c -o target/gameinput.obj
+lld-link /nodefaultlib /entry:gameinput_entry /subsystem:windows \
+  /out:target/gameinput/GameInputProbe.exe target/gameinput.obj \
+  "$("$cc" -print-file-name=libkernel32.a)"
