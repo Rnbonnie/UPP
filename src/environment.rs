@@ -3,9 +3,12 @@ use std::{ffi::CStr, ptr, slice};
 
 fn value(name: &str) -> Option<&'static str> {
     match name.to_ascii_uppercase().as_str() {
+        "APPDATA"=>Some(crate::folders::ROAMING),
+        "LOCALAPPDATA"=>Some(crate::folders::LOCAL),
+        "USERPROFILE"=>Some(crate::folders::PROFILE),
         "SYSTEMROOT" | "WINDIR" => Some(r"C:\Windows"),
         "SYSTEMDRIVE" => Some("C:"),
-        "TEMP" | "TMP" => Some(r"C:\Temp"),
+        "TEMP" | "TMP" => Some(crate::folders::TEMP.trim_end_matches('\\')),
         "OS" => Some("Windows_NT"),
         "PROCESSOR_ARCHITECTURE" => Some("AMD64"),
         _ => None,
@@ -51,7 +54,11 @@ unsafe extern "win64" fn get_w(name: *const u16, buf: *mut u16, size: u32) -> u3
     let v = value(&key).map(|s| s.encode_utf16().collect::<Vec<_>>());
     copy(v.as_deref(), buf, size)
 }
+// The headless host has no legacy input method editor.
+extern "win64" fn disable_legacy_ime()->i32{1}
+
 pub fn lookup(dll: &str, symbol: &str) -> Option<usize> {
+    if dll.eq_ignore_ascii_case("imm32.dll") && symbol=="ImmDisableLegacyIME"{return Some(disable_legacy_ime as *const () as usize);}
     let dll = tux_kernel::registry::normalize_dll_name(dll);
     if !matches!(dll.as_str(), "kernel32.dll" | "kernelbase.dll")
         && !dll.starts_with("api-ms-win-core-processenvironment-")

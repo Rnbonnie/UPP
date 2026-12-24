@@ -11,3 +11,4 @@ tux-crt = { path = "../furry_femboy/linux/crates/tux-crt" }
 tux-kernel = { path = "../furry_femboy/linux/crates/tux-kernel" }
 tux-pe = { path = "../furry_femboy/linux/crates/tux-pe" }
 tux-vmm = { path = "../furry_femboy/linux/crates/tux-vmm" }
+game-runtime = { package = "tux-gdk", path = "../furry_femboy/linux/crates/tux-gdk" }

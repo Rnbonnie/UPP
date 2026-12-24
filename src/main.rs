@@ -1,9 +1,22 @@
 //! One trusted native AppX executable per Linux process. No AppContainer isolation.
+mod crt;
+mod display;
+mod random;
+mod registry;
+mod sampler;
+mod suspend;
 mod environment;
+mod files;
+mod gameinput;
+mod folders;
 #[path = "process.rs"]
 mod guest_process;
+mod loader_data;
+mod oleaut;
 mod package;
 mod trace;
+mod vccorlib;
+mod win32;
 mod winrt;
 
 // Reuse TuxCity's CLI-only ModuleManager without changing the Xbox project.
@@ -21,17 +34,42 @@ use tux_abi::{init_main_teb, install_signal_handlers, register_main_static_tls, 
 use tux_kernel::{handles, lookup_export};
 use tux_pe::{ImportSymbol, LoadedImage, PeFile};
 
+static XGR_INIT_IMPL: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+
+unsafe extern "win64" fn xgr_init_wrapper(a: usize, b: usize, c: usize, d: usize) -> i32 {
+    // Real Windows GDK initializes an MTA for XTaskQueue/background runtime work.
+    winrt::ensure_mta();
+    let f: unsafe extern "win64" fn(usize, usize, usize, usize) -> i32 =
+        std::mem::transmute(XGR_INIT_IMPL.load(std::sync::atomic::Ordering::Acquire));
+    f(a, b, c, d)
+}
+
 pub fn lookup_gdk_export(dll: &str, name: &str) -> Option<usize> {
-    if normalize_dll_name(dll).starts_with("api-ms-win-crt-private-") {
-        if let Some(target) = name.strip_prefix("_o_") {
-            return tux_crt::lookup_symbol(target);
+    if normalize_dll_name(dll) == "xgameruntime.dll" {
+        let addr = game_runtime::lookup_gdk_export(dll, name)?;
+        if matches!(name, "InitializeApiImpl" | "InitializeApiImplEx" | "InitializeApiImplEx2") {
+            XGR_INIT_IMPL.store(addr, std::sync::atomic::Ordering::Release);
+            return Some(xgr_init_wrapper as *const () as usize);
         }
+        return Some(addr);
     }
-    winrt::lookup(dll, name)
+    if let Some(addr) = crt::lookup(dll, name) {
+        return Some(addr);
+    }
+    suspend::lookup(dll, name)
+        .or_else(|| gameinput::lookup(dll, name))
+        .or_else(|| winrt::lookup(dll, name))
+        .or_else(|| oleaut::lookup(dll, name))
+        .or_else(|| vccorlib::lookup(dll, name))
+        .or_else(|| display::lookup(dll,name))
+        .or_else(|| random::lookup(dll,name))
         .or_else(|| environment::lookup(dll, name))
+        .or_else(|| registry::lookup(dll, name))
+        .or_else(|| folders::lookup(dll,name))
         .or_else(|| trace::lookup(dll, name))
         .or_else(|| guest_process::lookup(dll, name))
         .or_else(|| package::lookup(dll, name))
+        .or_else(|| win32::lookup(dll, name))
 }
 
 fn resolve(dll: &str, sym: &ImportSymbol) -> Option<usize> {
@@ -125,10 +163,12 @@ fn host() -> Result<i32, Box<dyn std::error::Error>> {
     }
     guest_process::start();
     winrt::APP_ID.set(app_id.clone()).unwrap();
+    winrt::manifest::load_from_folder(folder);
     let data = env::var_os("XDG_DATA_HOME")
         .map(PathBuf::from)
         .unwrap_or(PathBuf::from(env::var_os("HOME").ok_or("missing HOME")?).join(".local/share"));
     tux_kernel::vfs::configure_vfs(path.parent().unwrap(), &data.join("upp"));
+    gameinput::install_placeholders();
     let _ = tux_vmm::VirtualMemoryManager::global();
     let img = LoadedImage::map(&pe, &bytes, |dll, sym| mgr.resolve_import(dll, sym))?;
     if let Some(tls) = &img.static_tls {
@@ -147,8 +187,10 @@ fn host() -> Result<i32, Box<dyn std::error::Error>> {
     );
     tux_vmm::write_watch::enable_software_fallback();
     // PE code runs with this user's permissions. Never called during inspection.
+    loader_data::install(&path, &img)?;
     mgr.initialize_pending_dlls();
     eprintln!("[upp] {} DLLs loaded, entering EXE", mgr.loaded_count());
+    sampler::start();
     unsafe {
         img.run_tls_callbacks(1);
         let entry: unsafe extern "win64" fn() -> i32 = std::mem::transmute(img.entry_point);
