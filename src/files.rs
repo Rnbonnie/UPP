@@ -15,6 +15,12 @@ fn free_id(files:&HashMap<usize,Descriptor>,fds:&HashMap<i32,Fd>)->i32{
     (3..i32::MAX).find(|n|!files.values().any(|d|d.id==*n) && !fds.contains_key(n)).unwrap()
 }
 
+/// Windows refuses to open a directory as a file (EACCES); Linux allows it read-only.
+/// Titles probe "is this pack a zip archive?" by opening the path.
+fn is_dir(path:&str)->bool{ tux_kernel::vfs::resolve_guest_path(path,false).is_dir() }
+unsafe fn dir_a(name:*const i8)->bool{ !name.is_null() && is_dir(&CStr::from_ptr(name).to_string_lossy()) }
+unsafe fn dir_w(name:*const u16)->bool{ !name.is_null() && is_dir(&tux_kernel::extra::read_utf16(name)) }
+
 fn track(stream:*mut CrtFile,path:&str){
     // The underlying CRT uses unbuffered Rust File I/O. Open a second reference
     // to the same file for sync_all, since it exposes no file handle of its own.
@@ -25,21 +31,30 @@ fn track(stream:*mut CrtFile,path:&str){
 }
 
 unsafe extern "win64" fn open_a(name:*const i8,mode:*const i8)->*mut CrtFile {
-    let f=stdio::crt_fopen(name,mode);
+    let f=if dir_a(name) { errno(libc::EACCES); std::ptr::null_mut() } else { stdio::crt_fopen(name,mode) };
+    if !name.is_null() && trace_files().is_some() && (f.is_null() || trace_files()==Some(true)) {
+        eprintln!("[upp] fopen({:?}, {:?}) -> {}", CStr::from_ptr(name), if mode.is_null(){c""}else{CStr::from_ptr(mode)}, if f.is_null(){"FAILED"}else{"ok"});
+    }
     if !f.is_null(){track(f,&CStr::from_ptr(name).to_string_lossy());}
     f
 }
 unsafe extern "win64" fn open_w(name:*const u16,mode:*const u16)->*mut CrtFile {
-    let f=stdio::crt_wfopen(name,mode);
+    let f=if dir_w(name) { errno(libc::EACCES); std::ptr::null_mut() } else { stdio::crt_wfopen(name,mode) };
+    if !name.is_null() && trace_files().is_some() && (f.is_null() || trace_files()==Some(true)) {
+        eprintln!("[upp] _wfopen({:?}, {:?}) -> {}", tux_kernel::extra::read_utf16(name),
+                  if mode.is_null(){String::new()}else{tux_kernel::extra::read_utf16(mode)}, if f.is_null(){"FAILED"}else{"ok"});
+    }
     if !f.is_null(){track(f,&tux_kernel::extra::read_utf16(name));}
     f
 }
 unsafe extern "win64" fn open_sa(out:*mut *mut CrtFile,name:*const i8,mode:*const i8)->i32 {
+    if dir_a(name) { if !out.is_null() { *out=std::ptr::null_mut(); } errno(libc::EACCES); return libc::EACCES; }
     let rc=stdio::crt_fopen_s(out,name,mode);
     if rc==0 {track(*out,&CStr::from_ptr(name).to_string_lossy());}
     rc
 }
 unsafe extern "win64" fn open_sw(out:*mut *mut CrtFile,name:*const u16,mode:*const u16)->i32 {
+    if dir_w(name) { if !out.is_null() { *out=std::ptr::null_mut(); } errno(libc::EACCES); return libc::EACCES; }
     let rc=stdio::crt_wfopen_s(out,name,mode);
     if rc==0 {track(*out,&tux_kernel::extra::read_utf16(name));}
     rc
@@ -113,6 +128,7 @@ fn io_errno(e:&std::io::Error)->i32{ errno(e.raw_os_error().unwrap_or(libc::EIO)
 
 fn open_path(path:&str,flags:i32,_mode:i32)->i32{
     let resolved=tux_kernel::vfs::resolve_guest_path(path,flags&O_CREAT!=0);
+    if resolved.is_dir() { return errno(libc::EACCES); }
     let mut options=OpenOptions::new();
     match flags&3 { 0=>{options.read(true);} O_WRONLY=>{options.write(true);} O_RDWR=>{options.read(true).write(true);} _=>return errno(libc::EINVAL) }
     if flags&O_APPEND!=0 { options.append(true); }
@@ -248,5 +264,56 @@ mod tests {
             assert_eq!(close_fd(fd),0);
         }
         assert!(!path.exists(),"_O_TEMPORARY file deleted on close");
+        // Directories cannot be opened as files, as on Windows.
+        let dir=std::ffi::CString::new(std::env::temp_dir().to_str().unwrap()).unwrap();
+        unsafe {
+            assert!(open_a(dir.as_ptr(),c"rb".as_ptr()).is_null());
+            assert_eq!(open_fd_a(dir.as_ptr(),0,0),-1);
+        }
     }
+}
+
+// --- UPP_TRACE_FILES: failed (or, with "all", every) CreateFile call -----------
+fn trace_files()->Option<bool>{
+    static MODE:std::sync::OnceLock<Option<bool>>=std::sync::OnceLock::new();
+    *MODE.get_or_init(||std::env::var("UPP_TRACE_FILES").ok().map(|v|v=="all"))
+}
+fn report(api:&str,path:&str,access:u32,disposition:u32,handle:usize){
+    let failed=handle==usize::MAX||handle==0;
+    if failed || trace_files()==Some(true) {
+        eprintln!("[upp] {api}({path:?}, access={access:#x}, disposition={disposition}) -> {} err={}",
+                  if failed {"FAILED".into()} else {format!("{handle:#x}")}, tux_abi::get_last_error());
+    }
+}
+unsafe extern "win64" fn create_file_w(name:*const u16,access:u32,share:u32,sa:usize,disposition:u32,flags:u32,template:usize)->usize{
+    let h=tux_kernel::extra::win_create_file_w(name,access,share,sa,disposition,flags,template);
+    let e=tux_abi::get_last_error();
+    report("CreateFileW",&if name.is_null(){String::new()}else{tux_kernel::extra::read_utf16(name)},access,disposition,h);
+    tux_abi::set_last_error(e);
+    h
+}
+unsafe extern "win64" fn create_file_a(name:*const i8,access:u32,share:u32,sa:usize,disposition:u32,flags:u32,template:usize)->usize{
+    let h=tux_kernel::extra::win_create_file_a(name,access,share,sa,disposition,flags,template);
+    let e=tux_abi::get_last_error();
+    report("CreateFileA",&if name.is_null(){String::new()}else{CStr::from_ptr(name).to_string_lossy().into_owned()},access,disposition,h);
+    tux_abi::set_last_error(e);
+    h
+}
+unsafe extern "win64" fn create_file2(name:*const u16,access:u32,share:u32,disposition:u32,params:usize)->usize{
+    let h=tux_kernel::extra::win_create_file2(name,access,share,disposition,params);
+    let e=tux_abi::get_last_error();
+    report("CreateFile2",&if name.is_null(){String::new()}else{tux_kernel::extra::read_utf16(name)},access,disposition,h);
+    tux_abi::set_last_error(e);
+    h
+}
+pub fn kernel_lookup(dll:&str,name:&str)->Option<usize>{
+    trace_files()?;
+    let dll=tux_kernel::registry::normalize_dll_name(dll);
+    if !matches!(dll.as_str(),"kernel32.dll"|"kernelbase.dll") && !dll.starts_with("api-ms-win-core-file-") {return None;}
+    Some(match name {
+        "CreateFileW"=>create_file_w as *const () as usize,
+        "CreateFileA"=>create_file_a as *const () as usize,
+        "CreateFile2"=>create_file2 as *const () as usize,
+        _=>return None,
+    })
 }

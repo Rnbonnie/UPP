@@ -73,6 +73,7 @@ pub fn lookup_gdk_export(dll: &str, name: &str) -> Option<usize> {
         .or_else(|| user32::lookup(dll, name))
         .or_else(|| bcrypt::lookup(dll, name))
         .or_else(|| mapping::lookup(dll, name))
+        .or_else(|| files::kernel_lookup(dll, name))
         .or_else(|| suspend::lookup(dll, name))
         .or_else(|| vulkan::loader::lookup(dll, name))
         .or_else(|| gameinput::lookup(dll, name))

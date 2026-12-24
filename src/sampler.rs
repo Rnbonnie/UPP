@@ -17,8 +17,11 @@ extern "C" fn on_signal(_: i32, _: *mut libc::siginfo_t, ctx: *mut libc::c_void)
         let gregs = &(*(ctx as *const libc::ucontext_t)).uc_mcontext.gregs;
         let rip = gregs[libc::REG_RIP as usize] as usize;
         let rsp = gregs[libc::REG_RSP as usize] as usize;
-        let mut line = format!("[upp-sample] rip={rip:#x} {}", describe(rip).unwrap_or_default());
         let teb = tux_abi::current_teb();
+        if teb.is_null() {
+            return; // host-only thread
+        }
+        let mut line = format!("[upp-sample] tid={} rip={rip:#x} {}", libc::gettid(), describe(rip).unwrap_or_default());
         let top = if teb.is_null() { rsp + 0x2000 } else { (*teb).stack_base.min(rsp + 0x4000) };
         let mut found = 0;
         let mut p = rsp;
@@ -42,8 +45,19 @@ pub fn start() {
         sa.sa_flags = libc::SA_SIGINFO | libc::SA_RESTART;
         libc::sigaction(libc::SIGUSR2, &sa, std::ptr::null_mut());
     }
+    // UPP_SAMPLE_ALL=1 samples every guest thread, otherwise only the main one.
+    let all = std::env::var_os("UPP_SAMPLE_ALL").is_some();
     thread::spawn(move || loop {
         thread::sleep(Duration::from_secs_f64(secs));
-        unsafe { libc::syscall(libc::SYS_tgkill, libc::getpid(), MAIN.load(Ordering::Relaxed), libc::SIGUSR2) };
+        let tids: Vec<i32> = if all {
+            std::fs::read_dir("/proc/self/task").into_iter().flatten().flatten()
+                .filter_map(|e| e.file_name().to_str()?.parse().ok()).collect()
+        } else {
+            vec![MAIN.load(Ordering::Relaxed)]
+        };
+        for tid in tids {
+            unsafe { libc::syscall(libc::SYS_tgkill, libc::getpid(), tid, libc::SIGUSR2) };
+            thread::sleep(Duration::from_millis(2));
+        }
     });
 }

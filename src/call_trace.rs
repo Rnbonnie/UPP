@@ -44,7 +44,7 @@ fn report() {
         let entries = ENTRIES.lock().unwrap();
         let mut top: Vec<(u64, &str)> = entries.iter().map(|e| (e.count.swap(0, Ordering::Relaxed), e.name.as_str())).collect();
         top.sort_unstable_by(|a, b| b.0.cmp(&a.0));
-        let list: Vec<String> = top.iter().take(30).filter(|t| t.0 > 0).map(|(c, n)| format!("{n} x{c}")).collect();
+        let list: Vec<String> = top.iter().take(200).filter(|t| t.0 > 0).map(|(c, n)| format!("{n} x{c}")).collect();
         eprintln!("[upp-calls] last 5 s: {}", if list.is_empty() { "none".into() } else { list.join(", ") });
     }
 }
