@@ -18,6 +18,8 @@ mod package;
 mod trace;
 mod user32;
 mod vccorlib;
+mod vulkan;
+mod ws2_events;
 mod win32;
 mod winrt;
 
@@ -60,6 +62,7 @@ pub fn lookup_gdk_export(dll: &str, name: &str) -> Option<usize> {
     }
     user32::lookup(dll, name)
         .or_else(|| suspend::lookup(dll, name))
+        .or_else(|| vulkan::loader::lookup(dll, name))
         .or_else(|| gameinput::lookup(dll, name))
         .or_else(|| winrt::lookup(dll, name))
         .or_else(|| oleaut::lookup(dll, name))
@@ -74,6 +77,8 @@ pub fn lookup_gdk_export(dll: &str, name: &str) -> Option<usize> {
         .or_else(|| guest_process::lookup(dll, name))
         .or_else(|| package::lookup(dll, name))
         .or_else(|| win32::lookup(dll, name))
+        .or_else(|| vulkan::win32::lookup(dll, name))
+        .or_else(|| ws2_events::lookup(dll, name))
 }
 
 fn resolve(dll: &str, sym: &ImportSymbol) -> Option<usize> {
@@ -113,8 +118,10 @@ fn host() -> Result<i32, Box<dyn std::error::Error>> {
         }
         package_graph.push(dir);
     }
+    // DXVK / vkd3d-proton are searched after the package graph's own DLLs.
+    let dirs = [package_graph.clone(), vulkan::loader::search_dirs()].concat();
     let mgr = ModuleManager::init_global(
-        package_graph.clone(),
+        dirs,
         StubManager::new(StubMode::StrictExit),
         false,
     );

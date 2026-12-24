@@ -33,3 +33,19 @@ cp tests/gameinput/MicrosoftGame.config target/gameinput/
 lld-link /nodefaultlib /entry:gameinput_entry /subsystem:windows \
   /out:target/gameinput/GameInputProbe.exe target/gameinput.obj \
   "$("$cc" -print-file-name=libkernel32.a)"
+
+# Graphics probes: vulkan-1.dll bridge and D3D11 through DXVK (tests/test_graphics.py).
+mkdir -p target/graphics
+cp tests/graphics/MicrosoftGame.config target/graphics/
+"$cc" -O2 -Werror -fno-builtin -c tests/graphics/vulkan.c -o target/vulkan.obj
+lld-link /nodefaultlib /entry:vulkan_entry /subsystem:windows \
+  /out:target/graphics/VulkanProbe.exe target/vulkan.obj \
+  "$("$cc" -print-file-name=libuser32.a)" "$("$cc" -print-file-name=libkernel32.a)"
+"$cc" -O2 -Werror -fno-builtin -c tests/graphics/d3d11.c -o target/d3d11.obj
+lld-link /nodefaultlib /entry:d3d11_entry /subsystem:windows \
+  /out:target/graphics/D3D11Probe.exe target/d3d11.obj \
+  "$("$cc" -print-file-name=libuser32.a)" "$("$cc" -print-file-name=libkernel32.a)"
+"$cc" -O2 -Werror -fno-builtin -c tests/graphics/d3d12.c -o target/d3d12.obj
+lld-link /nodefaultlib /entry:d3d12_entry /subsystem:windows \
+  /out:target/graphics/D3D12Probe.exe target/d3d12.obj \
+  "$("$cc" -print-file-name=libuser32.a)" "$("$cc" -print-file-name=libkernel32.a)"

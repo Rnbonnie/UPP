@@ -22,7 +22,7 @@ UPP загружает исполняемые файлы PE64 и библиот�
 | [Тест WinRT](tests/probe/probe.c) | Получает `ProbeApp` через `CoreApplication.Id` и завершается с кодом 0 |
 | Калькулятор Windows 11.2607.0.0 | Запускает среду .NET Native, создаёт XAML `Application`, проходит сборку мусора с остановкой потоков и обработку управляемых исключений. Дальше выполняет управляемый код без выхода к окну |
 | [Тест окна Win32](tests/window/window.c) | Открывает окно Wayland, рисует через `StretchDIBits`, получает клавиатуру, мышь и `WM_CLOSE` |
-| Minecraft for Windows 1.26.7101.0 | Проходит инициализацию GDK, GameInput, UISettings и текстовых служб, открывает окно Wayland «Minecraft». Останавливается при выборе графического API: нет `d3d12.dll`, `d3d11.dll` и `opengl32.dll` |
+| Minecraft for Windows 1.26.7101.0 | Проходит инициализацию GDK и GameInput, создаёт устройство D3D12 через vkd3d-proton и выводит первый кадр в окно. Останавливается на BCrypt: нужны настоящие SHA-256 и проверка подписи RSA |
 
 **Графические приложения пока не доходят до окна.** Minecraft требует трансляции
 Direct3D 12 или 11 в Vulkan для PC (шейдеры DXIL/DXBC). Калькулятору нужен движок
@@ -62,6 +62,30 @@ touch target/window/interactive.txt
 ```
 
 Набранный текст появляется в заголовке, клик и колёсико меняют цвет, `Esc` закрывает окно.
+
+### Графика: DirectX → Vulkan
+
+D3D11 и D3D12 работают через Windows-сборки DXVK (d3d11, dxgi) и vkd3d-proton (d3d12).
+Их загружает загрузчик PE в UPP. Собственный `vulkan-1.dll` из UPP передаёт вызовы
+системному Vulkan (`libvulkan.so.1`), а окно Win32 становится поверхностью Wayland
+или X11. Библиотеки скачиваются отдельно и проверяются по sha256:
+
+```bash
+./tools/fetch-dxvk.sh     # внутри nix develop или через nix-run.sh
+```
+
+DLL кладутся в `~/.cache/upp/{dxvk,vkd3d-proton}/x64` и ищутся после DLL пакета.
+
+| Переменная | Значение |
+| --- | --- |
+| `UPP_D3D12=0` | Скрыть d3d12.dll, игры перейдут на D3D11 |
+| `UPP_D3D=0` | Отключить DXVK и vkd3d-proton |
+| `UPP_DXVK_DIR`, `UPP_VKD3D_DIR` | Свои каталоги с DLL |
+| `UPP_TRACE_VULKAN=1` | Показывать запрошенные, но недоступные функции Vulkan |
+| `DXVK_*`, `VKD3D_*` | Передаются игре как есть, например `DXVK_HUD=fps` |
+
+`python3 tests/test_graphics.py` проверяет Vulkan, D3D11 и D3D12 на weston без экрана,
+в том числе без видеокарты через lavapipe.
 
 ### Звук
 

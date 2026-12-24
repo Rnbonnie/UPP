@@ -1,5 +1,5 @@
 //! Single headless monitor matching the kernel's 1920x1080 client rectangle.
-const MONITOR:usize=0x20001;
+pub(crate) const MONITOR:usize=0x20001;
 pub(crate) const DESKTOP:usize=0x10000;
 pub(crate) const WIDTH:i32=1920;
 pub(crate) const HEIGHT:i32=1080;

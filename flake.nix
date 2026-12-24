@@ -118,10 +118,15 @@
           lld
           # Display servers for the window tests.
           weston
+          # tools/fetch-dxvk.sh
+          curl
+          zstd
         ] ++ [ xvfb ];
         LD_LIBRARY_PATH = lib.makeLibraryPath runtimeLibs;
         UPP_LIBX11 = libX11;
+        # Mesa's lavapipe lets tests/test_graphics.py run without a GPU.
         shellHook = ''
+          export XDG_DATA_DIRS="${pkgs.mesa}/share''${XDG_DATA_DIRS:+:$XDG_DATA_DIRS}"
           if [ ! -d ../furry_femboy ]; then
             echo "upp: ../furry_femboy is missing; run ./tools/setup-deps.sh" >&2
           fi
