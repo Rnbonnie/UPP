@@ -25,7 +25,10 @@ pub fn enabled() -> bool {
     *ON.get_or_init(|| std::env::var_os("UPP_TRACE_CALLS").is_some())
 }
 
-unsafe fn alloc_stub(size: usize) -> Option<*mut u8> {
+/// Executable memory for stubs; safe to call from any thread.
+pub unsafe fn alloc_stub(size: usize) -> Option<*mut u8> {
+    static LOCK: Mutex<()> = Mutex::new(());
+    let _guard = LOCK.lock().unwrap();
     if PAGE.0 + size > PAGE.1 {
         let len = 1 << 20;
         let p = libc::mmap(std::ptr::null_mut(), len, libc::PROT_READ | libc::PROT_WRITE | libc::PROT_EXEC,

@@ -4,6 +4,11 @@ mod bcrypt;
 mod cpu_topology;
 mod crt;
 mod display;
+mod func_trace;
+mod function_tables;
+mod gdk_query;
+mod iphlpapi;
+mod probe;
 mod random;
 mod registry;
 mod sampler;
@@ -20,6 +25,7 @@ mod oleaut;
 mod package;
 mod call_trace;
 mod throw_trace;
+mod thread_stack;
 mod tls_sync;
 mod trace;
 mod user32;
@@ -27,7 +33,12 @@ mod vccorlib;
 mod vulkan;
 mod ws2_events;
 mod win32;
+mod wait_trace;
+mod winhttp;
 mod winrt;
+mod ws2_trace;
+mod xnetworking;
+mod xstore;
 
 // Reuse TuxCity's CLI-only ModuleManager without changing the Xbox project.
 // Its one tux_gdk call is an export resolver. Supply the PC implementation here.
@@ -55,11 +66,23 @@ unsafe extern "win64" fn xgr_init_wrapper(a: usize, b: usize, c: usize, d: usize
 }
 
 pub fn lookup_gdk_export(dll: &str, name: &str) -> Option<usize> {
+    if let Some(stub) = func_trace::wrap(dll, name) {
+        return Some(stub);
+    }
+    if let Some(stub) = wait_trace::wrap(dll, name) {
+        return Some(stub);
+    }
+    if let Some(stub) = ws2_trace::wrap(dll, name) {
+        return Some(stub);
+    }
     if let Some(stub) = call_trace::wrap(dll, name) {
         return Some(stub);
     }
     if normalize_dll_name(dll) == "xgameruntime.dll" {
         let addr = game_runtime::lookup_gdk_export(dll, name)?;
+        if name == "QueryApiImpl" {
+            return Some(gdk_query::wrap_query_api_impl(addr));
+        }
         if matches!(name, "InitializeApiImpl" | "InitializeApiImplEx" | "InitializeApiImplEx2") {
             XGR_INIT_IMPL.store(addr, std::sync::atomic::Ordering::Release);
             return Some(xgr_init_wrapper as *const () as usize);
@@ -75,6 +98,10 @@ pub fn lookup_gdk_export(dll: &str, name: &str) -> Option<usize> {
         .or_else(|| bcrypt::lookup(dll, name))
         .or_else(|| mapping::lookup(dll, name))
         .or_else(|| cpu_topology::lookup(dll, name))
+        .or_else(|| iphlpapi::lookup(dll, name))
+        .or_else(|| function_tables::lookup(dll, name))
+        .or_else(|| thread_stack::lookup(dll, name))
+        .or_else(|| winhttp::lookup(dll, name))
         .or_else(|| files::kernel_lookup(dll, name))
         .or_else(|| suspend::lookup(dll, name))
         .or_else(|| vulkan::loader::lookup(dll, name))
@@ -233,7 +260,12 @@ fn host() -> Result<i32, Box<dyn std::error::Error>> {
     mgr.initialize_pending_dlls();
     eprintln!("[upp] {} DLLs loaded, entering EXE", mgr.loaded_count());
     sampler::start();
+    probe::arm();
     unsafe {
+        // SizeOfStackReserve from the mapped headers: the default thread stack.
+        let base = img.base as *const u8;
+        let pe = (base.add(0x3c) as *const u32).read_unaligned() as usize;
+        thread_stack::set_reserve((base.add(pe + 24 + 72) as *const u64).read_unaligned() as usize);
         img.run_tls_callbacks(1);
         let entry: unsafe extern "win64" fn() -> i32 = std::mem::transmute(img.entry_point);
         Ok(entry())
@@ -242,7 +274,12 @@ fn host() -> Result<i32, Box<dyn std::error::Error>> {
 
 fn main() {
     match host() {
-        Ok(rc) => process::exit(rc),
+        Ok(rc) => {
+            if rc != 0 {
+                eprintln!("[upp] entry point returned {rc:#x} ({rc})");
+            }
+            process::exit(rc)
+        }
         Err(e) => {
             eprintln!("upp-host: {e}");
             process::exit(1);

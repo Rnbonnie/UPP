@@ -1063,6 +1063,108 @@ static DTM_INTEROP_VTBL: DtmInteropVtbl = DtmInteropVtbl {
     get_for_window: dtm_get_for_window, show_share_ui: dtm_show_share,
 };
 static DTM_INTEROP: DtmInteropObj = DtmInteropObj { vtbl: &DTM_INTEROP_VTBL };
+// {c54ec2ec-9f97-4d63-9868-395e271ad8f5}: IDataTransferManagerStatics2::IsSupported.
+// There is no share panel, so sharing is reported as unsupported.
+const IDTM_STATICS2: Guid = [
+    0xec, 0xc2, 0x4e, 0xc5, 0x97, 0x9f, 0x63, 0x4d, 0x98, 0x68, 0x39, 0x5e, 0x27, 0x1a, 0xd8, 0xf5,
+];
+#[repr(C)]
+struct DtmStatics2Vtbl {
+    base: Inspectable,
+    is_supported: unsafe extern "win64" fn(ObjPtr, *mut u8) -> Hr,
+}
+unsafe extern "win64" fn dtm_is_supported(_: ObjPtr, out: *mut u8) -> Hr {
+    if out.is_null() { return POINTER; }
+    *out = 0;
+    0
+}
+static DTM_STATICS2_VTBL: DtmStatics2Vtbl = DtmStatics2Vtbl { base: BASE, is_supported: dtm_is_supported };
+static DTM_STATICS2: Obj = Obj { vtbl: &DTM_STATICS2_VTBL.base, iid: IDTM_STATICS2, name: DATA_TRANSFER_MANAGER };
+
 pub(super) unsafe fn data_transfer_manager_factory(iid: *const Guid, out: *mut This) -> Hr {
+    if !iid.is_null() && *iid == IDTM_STATICS2 {
+        return query(&DTM_STATICS2, iid, out.cast());
+    }
     dtm_interop_qi(&DTM_INTEROP, iid, out.cast())
+}
+
+// --- ApiInformation (IApiInformationStatics) ---
+// Titles probe for optional APIs before using them. Types count as present when
+// UPP implements them (built in or from the package manifest); contracts as on
+// Windows 11 24H2 for the universal and foundation contracts.
+pub(super) const API_INFORMATION: &str = "Windows.Foundation.Metadata.ApiInformation";
+// {997439fe-f681-4a11-b416-c13a47e8ba36}
+const IAPI_INFORMATION_STATICS: Guid = [
+    0xfe, 0x39, 0x74, 0x99, 0x81, 0xf6, 0x11, 0x4a, 0xb4, 0x16, 0xc1, 0x3a, 0x47, 0xe8, 0xba, 0x36,
+];
+
+pub(super) fn contract_present(name: &str, major: u16) -> bool {
+    match name {
+        "Windows.Foundation.UniversalApiContract" => major <= 19,
+        "Windows.Foundation.FoundationContract" => major <= 4,
+        _ => false,
+    }
+}
+
+fn type_present(name: &str) -> bool {
+    super::class_known(name)
+}
+
+unsafe fn answer(what: &str, args: &[H], present: bool, out: *mut u8) -> Hr {
+    if out.is_null() {
+        return POINTER;
+    }
+    if std::env::var_os("UPP_TRACE_WINRT").is_some() {
+        let args: Vec<String> = args.iter().map(|&h| h_to_string(h)).collect();
+        eprintln!("[upp] ApiInformation::{what}({}) -> {present}", args.join(", "));
+    }
+    *out = present as u8;
+    0
+}
+
+#[repr(C)]
+struct ApiInformationVtbl {
+    base: Inspectable,
+    is_type_present: unsafe extern "win64" fn(ObjPtr, H, *mut u8) -> Hr,
+    is_method_present: unsafe extern "win64" fn(ObjPtr, H, H, *mut u8) -> Hr,
+    is_method_present_with_arity: unsafe extern "win64" fn(ObjPtr, H, H, u32, *mut u8) -> Hr,
+    is_event_present: unsafe extern "win64" fn(ObjPtr, H, H, *mut u8) -> Hr,
+    is_property_present: unsafe extern "win64" fn(ObjPtr, H, H, *mut u8) -> Hr,
+    is_read_only_property_present: unsafe extern "win64" fn(ObjPtr, H, H, *mut u8) -> Hr,
+    is_writeable_property_present: unsafe extern "win64" fn(ObjPtr, H, H, *mut u8) -> Hr,
+    is_enum_named_value_present: unsafe extern "win64" fn(ObjPtr, H, H, *mut u8) -> Hr,
+    is_contract_present: unsafe extern "win64" fn(ObjPtr, H, u16, *mut u8) -> Hr,
+    is_contract_present_minor: unsafe extern "win64" fn(ObjPtr, H, u16, u16, *mut u8) -> Hr,
+}
+unsafe extern "win64" fn ai_type(_: ObjPtr, t: H, out: *mut u8) -> Hr {
+    answer("IsTypePresent", &[t], type_present(&h_to_string(t)), out)
+}
+unsafe extern "win64" fn ai_member(_: ObjPtr, t: H, m: H, out: *mut u8) -> Hr {
+    answer("IsMemberPresent", &[t, m], type_present(&h_to_string(t)), out)
+}
+unsafe extern "win64" fn ai_method_arity(_: ObjPtr, t: H, m: H, _arity: u32, out: *mut u8) -> Hr {
+    answer("IsMethodPresent", &[t, m], type_present(&h_to_string(t)), out)
+}
+unsafe extern "win64" fn ai_contract(_: ObjPtr, c: H, major: u16, out: *mut u8) -> Hr {
+    answer("IsApiContractPresent", &[c], contract_present(&h_to_string(c), major), out)
+}
+unsafe extern "win64" fn ai_contract_minor(_: ObjPtr, c: H, major: u16, _minor: u16, out: *mut u8) -> Hr {
+    answer("IsApiContractPresent", &[c], contract_present(&h_to_string(c), major), out)
+}
+static API_INFO_VTBL: ApiInformationVtbl = ApiInformationVtbl {
+    base: BASE,
+    is_type_present: ai_type,
+    is_method_present: ai_member,
+    is_method_present_with_arity: ai_method_arity,
+    is_event_present: ai_member,
+    is_property_present: ai_member,
+    is_read_only_property_present: ai_member,
+    is_writeable_property_present: ai_member,
+    is_enum_named_value_present: ai_member,
+    is_contract_present: ai_contract,
+    is_contract_present_minor: ai_contract_minor,
+};
+static API_INFORMATION_OBJ: Obj = Obj { vtbl: &API_INFO_VTBL.base, iid: IAPI_INFORMATION_STATICS, name: API_INFORMATION };
+pub(super) unsafe fn api_information_factory(iid: *const Guid, out: *mut This) -> Hr {
+    query(&API_INFORMATION_OBJ, iid, out.cast())
 }

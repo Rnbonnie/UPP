@@ -330,7 +330,6 @@ unsafe extern "win64" fn parameters_info(action: u32, uparam: u32, pv: *mut u8, 
 extern "win64" fn assoc_query() -> u32 { 0x8007_0483 } // HRESULT_FROM_WIN32(ERROR_NO_ASSOCIATION)
 extern "win64" fn hresult_ok() -> u32 { 0 }
 extern "win64" fn shell_execute() -> i32 { set_last_error(2); 0 }
-extern "win64" fn no_adapters() -> u32 { 232 } // ERROR_NO_DATA
 extern "win64" fn bool_fail() -> i32 { set_last_error(50); 0 }
 
 fn family(dll: &str, names: &[&str]) -> bool {
@@ -405,7 +404,6 @@ pub fn lookup(dll: &str, name: &str) -> Option<usize> {
         "WTSRegisterSessionNotification" | "WTSUnRegisterSessionNotification" if dll == "wtsapi32.dll" => user_ok as _,
         "SymInitialize" if dll == "dbghelp.dll" => user_ok as _,
         "SymFromAddr" | "SymGetLineFromAddr64" if dll == "dbghelp.dll" => bool_fail as _,
-        "GetAdaptersAddresses" if dll == "iphlpapi.dll" => no_adapters as _,
         _ => return None,
     };
     Some(f as usize)

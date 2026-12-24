@@ -10,7 +10,7 @@
 //! DXVK and vkd3d-proton (loader.rs) load this module with LoadLibrary("vulkan-1.dll").
 mod commands;
 pub mod loader;
-mod thread_exit;
+pub(crate) mod thread_exit;
 mod thunk;
 pub mod win32;
 

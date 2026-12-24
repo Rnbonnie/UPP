@@ -47,6 +47,12 @@ extern "win64" fn exit(code: i32) -> ! {
     eprintln!("[upp] guest exit({code})");
     tux_crt::runtime::crt_exit(code)
 }
+extern "win64" fn rint(x: f64) -> f64 { x.round_ties_even() }
+extern "win64" fn rintf(x: f32) -> f32 { x.round_ties_even() }
+extern "win64" fn lrintf(x: f32) -> i32 { x.round_ties_even() as i32 }
+extern "win64" fn llrint(x: f64) -> i64 { x.round_ties_even() as i64 }
+extern "win64" fn llrintf(x: f32) -> i64 { x.round_ties_even() as i64 }
+
 pub fn lookup(dll: &str, name: &str) -> Option<usize> {
     let dll = tux_kernel::registry::normalize_dll_name(dll);
     if !tux_crt::is_crt_dll(&dll) {
@@ -60,6 +66,12 @@ pub fn lookup(dll: &str, name: &str) -> Option<usize> {
         "_execute_onexit_table" => execute as *const (),
         "exit" => exit as *const (),
         "_exit" => tux_crt::runtime::crt_quick_exit as *const (),
+        // Round to integer in the default (nearest, ties to even) mode; long is 32-bit.
+        "rint" => rint as *const (),
+        "rintf" => rintf as *const (),
+        "lrintf" => lrintf as *const (),
+        "llrint" => llrint as *const (),
+        "llrintf" => llrintf as *const (),
         _ if dll.starts_with("api-ms-win-crt-private-") && target != name => {
             return tux_crt::lookup_symbol(target)
         }

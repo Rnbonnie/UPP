@@ -56,6 +56,7 @@ unsafe extern "win64" fn leave(start: *mut Start) -> u32 {
 
 /// CreateThread(security, stack, start, param, flags, tid) through the trampoline.
 pub unsafe extern "win64" fn create_thread(sec: usize, stack: usize, start: usize, param: usize, flags: u32, tid: *mut u32) -> usize {
+    let stack = crate::thread_stack::stack_size(stack);
     if start == 0 {
         return tux_kernel::threads::win_create_thread(sec, stack, start, param, flags, tid);
     }

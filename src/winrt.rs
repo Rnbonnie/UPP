@@ -300,6 +300,18 @@ static APPLICATION: Core = Core(&Vtable {
     run: unsupported,
     run_factories: unsupported,
 });
+/// Classes this host can activate: built in or provided by a package DLL.
+pub(super) fn class_known(name: &str) -> bool {
+    [
+        text_core::CLASS, ui_settings::CLASS, CORE, xaml::CLASS, xaml::PROPERTY_METADATA,
+        xaml::DEPENDENCY_PROPERTY, services::MEMORY_MANAGER, services::RESOURCE_CONTEXT,
+        services::CORE_INPUT_VIEW, services::DEVICE_INFO, services::DATA_TRANSFER_MANAGER,
+        services::API_INFORMATION,
+    ]
+    .contains(&name)
+        || manifest::lookup_dll(name).is_some()
+}
+
 pub(crate) unsafe extern "win64" fn factory(class: H, iid: *const Guid, out: *mut This) -> Hr {
     if out.is_null() {
         return POINTER;
@@ -335,6 +347,9 @@ pub(crate) unsafe extern "win64" fn factory(class: H, iid: *const Guid, out: *mu
     }
     if text.iter().copied().eq(services::CORE_INPUT_VIEW.encode_utf16()) {
         return services::core_input_view_factory(iid, out);
+    }
+    if text.iter().copied().eq(services::API_INFORMATION.encode_utf16()) {
+        return services::api_information_factory(iid, out);
     }
     if text.iter().copied().eq(services::DEVICE_INFO.encode_utf16()) {
         return services::device_info_factory(iid, out);

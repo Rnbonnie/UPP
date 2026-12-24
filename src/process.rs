@@ -57,6 +57,7 @@ pub fn lookup(dll: &str, name: &str) -> Option<usize> {
         "GetModuleHandleExW" if system || dll.starts_with("api-ms-win-core-libraryloader-")=>Some(module_handle as *const () as usize),
         "VirtualAlloc" if system || dll.starts_with("api-ms-win-core-memory-") => Some(virtual_alloc as *const () as usize),
         "VirtualQuery" if system || dll.starts_with("api-ms-win-core-memory-")=>Some(virtual_query as *const () as usize),
+        "VirtualFree" if system || dll.starts_with("api-ms-win-core-memory-") => Some(virtual_free as *const () as usize),
         "GetWriteWatch" if system || dll.starts_with("api-ms-win-core-memory-")=>Some(get_write_watch as *const () as usize),
         "ResetWriteWatch" if system || dll.starts_with("api-ms-win-core-memory-")=>Some(reset_write_watch as *const () as usize),
         "GetProcessTimes" if system || dll.starts_with("api-ms-win-core-processthreads-")=>Some(get_times as *const () as usize),
@@ -154,6 +155,51 @@ extern "win64" fn virtual_alloc(addr:usize,size:usize,flags:u32,protect:u32)->us
     }
     rc
 }
+/// VirtualFree. MEM_DECOMMIT may cover any range inside one allocation, including
+/// pages that are only reserved and pieces committed separately (V8 shrinks its
+/// regions this way); the VMM decommits one region entry at a time, so such ranges
+/// are decommitted piece by piece. UPP_TRACE_VALLOC logs failures.
+extern "win64" fn virtual_free(addr: usize, size: usize, free_type: u32) -> i32 {
+    const MEM_DECOMMIT: u32 = 0x4000;
+    const ERROR_INVALID_ADDRESS: u32 = 487;
+    let mut rc = tux_kernel::kernel32::win_virtual_free(addr, size, free_type);
+    if rc == 0 && free_type == MEM_DECOMMIT && size != 0 {
+        rc = decommit_pieces(addr, size) as i32;
+        if rc == 0 {
+            tux_abi::set_last_error(ERROR_INVALID_ADDRESS);
+        }
+    }
+    if rc == 0 && std::env::var_os("UPP_TRACE_VALLOC").is_some() {
+        eprintln!("[upp] VirtualFree({addr:#x}, {size:#x}, {free_type:#x}) failed err={}", tux_abi::get_last_error());
+    }
+    rc
+}
+
+fn decommit_pieces(addr: usize, size: usize) -> bool {
+    use tux_vmm::{MemoryBasicInformation, VirtualMemoryManager, MEM_COMMIT, PAGE_SIZE};
+    let vmm = VirtualMemoryManager::global();
+    let start = addr & !(PAGE_SIZE - 1);
+    let end = (addr + size + PAGE_SIZE - 1) & !(PAGE_SIZE - 1);
+    // Collect the pieces first: the whole range must belong to one allocation.
+    let mut pieces = Vec::new();
+    let mut allocation = None;
+    let mut p = start;
+    while p < end {
+        let Some(MemoryBasicInformation { base_address, allocation_base, region_size, state, .. }) = vmm.virtual_query(p) else {
+            return false;
+        };
+        if region_size == 0 || *allocation.get_or_insert(allocation_base) != allocation_base || allocation_base == 0 {
+            return false;
+        }
+        let piece_end = (base_address + region_size).min(end);
+        if state == MEM_COMMIT {
+            pieces.push((p, piece_end - p));
+        }
+        p = piece_end;
+    }
+    pieces.into_iter().all(|(base, len)| vmm.virtual_free(base, len, 0x4000).is_ok())
+}
+
 extern "win64" fn virtual_alloc_inner(addr:usize,size:usize,flags:u32,protect:u32)->usize {
     use tux_vmm::{VirtualMemoryManager, MEM_COMMIT,PAGE_SIZE,align_down};
     let vmm=VirtualMemoryManager::global();
@@ -392,4 +438,24 @@ unsafe extern "win64" fn get_power_status(out: *mut SystemPowerStatus) -> i32 {
         battery_full_life_time: u32::MAX,
     });
     1
+}
+
+#[cfg(test)]
+mod decommit_tests {
+    use super::*;
+
+    #[test]
+    fn decommit_spans_separately_committed_pieces() {
+        use tux_vmm::{VirtualMemoryManager, MEM_COMMIT, MEM_RESERVE, PAGE_READWRITE, PAGE_SIZE};
+        let vmm = VirtualMemoryManager::global();
+        let base = vmm.virtual_alloc(0, 4 * PAGE_SIZE, MEM_RESERVE, PAGE_READWRITE).unwrap();
+        vmm.virtual_alloc(base, PAGE_SIZE, MEM_COMMIT, PAGE_READWRITE).unwrap();
+        vmm.virtual_alloc(base + 2 * PAGE_SIZE, PAGE_SIZE, MEM_COMMIT, PAGE_READWRITE).unwrap();
+        // Windows accepts this: one allocation, committed and reserved pieces mixed.
+        assert_eq!(virtual_free(base, 4 * PAGE_SIZE, 0x4000), 1);
+        assert_ne!(vmm.virtual_query(base).unwrap().state, MEM_COMMIT);
+        assert_ne!(vmm.virtual_query(base + 2 * PAGE_SIZE).unwrap().state, MEM_COMMIT);
+        // A range leaving the allocation still fails.
+        assert_eq!(virtual_free(base, 8 * PAGE_SIZE, 0x4000), 0);
+    }
 }
