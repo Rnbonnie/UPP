@@ -1,4 +1,5 @@
 //! One trusted native AppX executable per Linux process. No AppContainer isolation.
+mod audio;
 mod crt;
 mod display;
 mod random;
@@ -62,6 +63,7 @@ pub fn lookup_gdk_export(dll: &str, name: &str) -> Option<usize> {
         .or_else(|| gameinput::lookup(dll, name))
         .or_else(|| winrt::lookup(dll, name))
         .or_else(|| oleaut::lookup(dll, name))
+        .or_else(|| audio::lookup(dll, name))
         .or_else(|| vccorlib::lookup(dll, name))
         .or_else(|| display::lookup(dll,name))
         .or_else(|| random::lookup(dll,name))
