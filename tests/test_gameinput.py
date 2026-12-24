@@ -15,6 +15,8 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 UPP = ROOT / "upp"
 NIX_RUN = ROOT.parent / "furry_femboy/linux/scripts/nix-run.sh"
+# Inside `nix develop` (or without Nix) tools are already on PATH.
+WRAP = [] if os.environ.get("IN_NIX_SHELL") or not NIX_RUN.exists() else [NIX_RUN]
 PROBE = ROOT / "target/gameinput"
 
 EV_SYN, EV_KEY, EV_ABS = 0, 1, 3
@@ -68,7 +70,7 @@ class VirtualPad:
 class GameInputTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
-        subprocess.run([NIX_RUN, ROOT / "tests/build-probe.sh"], check=True)
+        subprocess.run([*WRAP, ROOT / "tests/build-probe.sh"], check=True)
 
     def setUp(self):
         tmp = tempfile.TemporaryDirectory()
