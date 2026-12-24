@@ -9,9 +9,14 @@
       url = "git+https://git.tatar/marwy/furry_femboy.git?ref=v2-arch&rev=56a8ed30cdc462e36ddc7320ea57d51863a1fac1";
       flake = false;
     };
+    # Downloads free Microsoft Store apps for `upp install` and `upp run <ProductId>`.
+    winget4tux = {
+      url = "git+https://git.tatar/rnoobb/winget4tux";
+      inputs.nixpkgs.follows = "nixpkgs";
+    };
   };
 
-  outputs = { self, nixpkgs, furry-femboy }:
+  outputs = { self, nixpkgs, furry-femboy, winget4tux }:
     let
       system = "x86_64-linux";
       pkgs = nixpkgs.legacyPackages.${system};
@@ -31,6 +36,7 @@
         zlib
       ]) ++ [ libx11 ];
       libX11 = "${libx11}/lib/libX11.so.6";
+      w4t = winget4tux.packages.${system}.winget4tux;
 
       # Cargo.toml expects TuxCity next to the repository, as in a local checkout.
       source = pkgs.runCommand "upp-source" { } ''
@@ -74,7 +80,8 @@
           makeWrapper $out/libexec/upp/upp $out/bin/upp \
             --set UPP_HOST ${upp-host}/bin/upp-host \
             --prefix LD_LIBRARY_PATH : ${lib.makeLibraryPath runtimeLibs} \
-            --set-default UPP_LIBX11 ${libX11}
+            --set-default UPP_LIBX11 ${libX11} \
+            --set-default UPP_WINGET4TUX ${w4t}/libexec/winget4tux
           runHook postInstall
         '';
         meta = {
@@ -118,6 +125,7 @@
           lld
           # Display servers for the window tests.
           weston
+          w4t
           # tools/fetch-dxvk.sh
           curl
           zstd

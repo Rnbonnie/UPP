@@ -37,7 +37,28 @@
     "root": {
       "inputs": {
         "furry-femboy": "furry-femboy",
-        "nixpkgs": "nixpkgs"
+        "nixpkgs": "nixpkgs",
+        "winget4tux": "winget4tux"
+      }
+    },
+    "winget4tux": {
+      "inputs": {
+        "nixpkgs": [
+          "nixpkgs"
+        ]
+      },
+      "locked": {
+        "lastModified": 1798100993,
+        "narHash": "sha256-3MwQw7LRLzySMowjQQdUngmHLbxNm8zt3TA9oZTRrxM=",
+        "ref": "refs/heads/main",
+        "rev": "b1223b45f42a60dde2b95a47ee08f64182529fec",
+        "revCount": 2,
+        "type": "git",
+        "url": "https://git.tatar/rnoobb/winget4tux"
+      },
+      "original": {
+        "type": "git",
+        "url": "https://git.tatar/rnoobb/winget4tux"
       }
     }
   },

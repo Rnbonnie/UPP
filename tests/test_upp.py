@@ -3,6 +3,7 @@ import os
 import shutil
 import subprocess
 import tempfile
+import textwrap
 import time
 import unittest
 import zipfile
@@ -68,6 +69,45 @@ class PackageTests(unittest.TestCase):
             xml.write_text(xml.read_text().replace(before, after))
             self.assertIn("Нет пакета зависимости  UPP.Framework", self.call("inspect", path=app))
             self.call("run", path=app, code=1)
+
+    def test_store_reference_downloads_free_apps_only(self):
+        # A stand-in for winget4tux: no network, it records how often install runs.
+        stub = self.folder.parent / "w4t"
+        (stub / "winget4tux").mkdir(parents=True)
+        (stub / "winget4tux/__init__.py").write_text("class W4TError(Exception):\n    pass\n")
+        (stub / "winget4tux/catalog.py").write_text(textwrap.dedent('''
+            from types import SimpleNamespace
+            def lookup(ref, market):
+                return SimpleNamespace(title="Probe", product_id=ref.upper(), family_name="UPP.Probe_8wekyb3d8bbwe",
+                                       is_free=ref != "9PAID0000000")
+            def search(query, market):
+                return [("9PROBE000001", "Probe " + query, "UPP", "UPP.Probe_8wekyb3d8bbwe")]
+        '''))
+        (stub / "winget4tux/install.py").write_text(textwrap.dedent(f'''
+            import json, shutil
+            from pathlib import Path
+            def install(ref, packages, arch, market, version, force):
+                count = Path({str(stub / "installs")!r})
+                count.write_text(str(int(count.read_text() if count.exists() else 0) + 1))
+                target = Path(packages) / "UPP.Probe_1.0.0.0_x64__8wekyb3d8bbwe"
+                shutil.copytree({str(PROBE)!r}, target)
+                (target / "package.json").write_text(json.dumps({{"Name": "UPP.Probe", "Version": "1.0.0.0",
+                    "PackageFullName": target.name, "PackageFamilyName": "UPP.Probe_8wekyb3d8bbwe"}}))
+                (target / ".w4t-source.json").write_text(json.dumps({{"ProductId": ref}}))
+                print(target)
+                return target
+        '''))
+        packages = self.folder.parent / "store"
+        env = {"UPP_WINGET4TUX": str(stub), "UPP_PACKAGES": str(packages)}
+        self.assertIn("9PROBE000001   Probe calc", self.call("search", path="calc", env=env))
+        self.assertIn("WinRT probe passed", self.call("run", path="9probe000001", env=env))
+        # Installed packages are found again by ProductId or PackageFamilyName without downloading.
+        self.assertIn("WinRT probe passed", self.call("run", "--no-download", path="9PROBE000001", env=env))
+        self.assertIn("UPP.Probe", self.call("inspect", path="UPP.Probe_8wekyb3d8bbwe", env=env))
+        self.assertEqual((stub / "installs").read_text(), "1")
+        self.assertIn("платный", self.call("install", path="9PAID0000000", env=env, code=1))
+        self.assertIn("не установлен", self.call("inspect", "--no-download", path="9MISSING0000", env=env, code=1))
+        self.assertEqual((stub / "installs").read_text(), "1")
 
     def test_exported_package_identity(self):
         shutil.copytree(ROOT / "target/dll-probe", self.folder, dirs_exist_ok=True)

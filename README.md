@@ -165,6 +165,7 @@ Flake собирает UPP вместе с закреплённой ревизи
 
 ```bash
 nix run git+https://git.tatar/rnoobb/UPP -- run путь/к/приложению
+nix run git+https://git.tatar/rnoobb/UPP -- run 9WZDNCRFHVN5    # из Store
 nix build .#upp          # результат в ./result/bin/upp
 ```
 
@@ -197,9 +198,33 @@ nix build .#upp          # результат в ./result/bin/upp
 ./upp inspect packages/Microsoft.WindowsCalculator_*
 ```
 
-Бесплатные приложения из Store можно скачать прямо на Linux через
-[winget4tux](https://git.tatar/rnoobb/winget4tux). Он кладёт в `packages/` само приложение
-и его framework-пакеты, например VCLibs, UI.Xaml и .NET Native.
+### Microsoft Store
+
+UPP скачивает бесплатные приложения из Store сам, через
+[winget4tux](https://git.tatar/rnoobb/winget4tux). Вместе с приложением скачиваются его
+framework-пакеты, например VCLibs, UI.Xaml и .NET Native. Аккаунт Microsoft не нужен.
+
+```bash
+./upp search calculator
+./upp install 9WZDNCRFHVN5                    # ProductId из search
+./upp run 9WZDNCRFHVN5                        # скачает, если ещё не установлено
+./upp run Microsoft.WindowsCalculator_8wekyb3d8bbwe
+```
+
+`run` и `inspect` принимают ProductId или PackageFamilyName вместо пути. Установленное
+приложение находится без сети, по `.w4t-source.json` или `package.json`.
+Платные продукты UPP не скачивает.
+
+| Переменная или флаг | Значение |
+| --- | --- |
+| `UPP_PACKAGES` | Каталог пакетов. По умолчанию `packages/` в checkout, для пакета Nix — `~/.local/share/upp/packages` |
+| `UPP_WINGET4TUX` | Каталог с winget4tux. Иначе берётся `../winget4tux` рядом с UPP или команда `w4t` |
+| `--market`, `UPP_MARKET` | Рынок Store, по умолчанию `US` |
+| `--no-download` | Не обращаться к Store |
+| `--force` | `install`: скачать заново |
+
+Системные DLL Windows в Store не публикуются. Например, Калькулятор из Store
+останавливается на `mrt100.dll!GetManagedRuntimeService`, пока UPP их не эмулирует.
 
 ### Зависимости
 
