@@ -109,6 +109,10 @@ fn special(name: &str) -> Option<usize> {
         "vkCreateDebugUtilsMessengerEXT" => create_debug_messenger as _,
         "vkCreateSwapchainKHR" => create_swapchain as _,
         "vkQueuePresentKHR" => queue_present as _,
+        "vkGetPhysicalDeviceCalibrateableTimeDomainsEXT" => time_domains_ext as _,
+        "vkGetPhysicalDeviceCalibrateableTimeDomainsKHR" => time_domains_khr as _,
+        "vkGetCalibratedTimestampsEXT" => calibrated_timestamps_ext as _,
+        "vkGetCalibratedTimestampsKHR" => calibrated_timestamps_khr as _,
         _ => return None,
     };
     Some(f as usize)
@@ -407,6 +411,75 @@ unsafe extern "win64" fn destroy_surface(instance: usize, surface: u64, _alloc: 
 
 /// Every queue family of a presenting device can present to UPP windows.
 extern "win64" fn win32_presentation_support(_pd: usize, _queue_family: u32) -> u32 { 1 }
+
+// Calibrated timestamps. Windows titles and vkd3d-proton's frame pacing ask for
+// VK_TIME_DOMAIN_QUERY_PERFORMANCE_COUNTER, which Linux drivers lack. QueryPerformanceCounter
+// here is CLOCK_MONOTONIC in nanoseconds (frequency 10^9), so that domain is
+// CLOCK_MONOTONIC under another name.
+const DOMAIN_CLOCK_MONOTONIC: u32 = 1;
+const DOMAIN_QPC: u32 = 3;
+
+type TimeDomainsFn = unsafe extern "sysv64" fn(usize, *mut u32, *mut u32) -> i32;
+type TimestampsFn = unsafe extern "sysv64" fn(usize, u32, *const u8, *mut u64, *mut u64) -> i32;
+
+unsafe fn time_domains(f: Option<TimeDomainsFn>, pd: usize, count: *mut u32, out: *mut u32) -> i32 {
+    let Some(f) = f else { return -7 }; // VK_ERROR_EXTENSION_NOT_PRESENT
+    if count.is_null() {
+        return -1;
+    }
+    let mut n = 0u32;
+    let r = f(pd, &mut n, std::ptr::null_mut());
+    if r < 0 {
+        return r;
+    }
+    let mut domains = vec![0u32; n as usize];
+    let r = f(pd, &mut n, domains.as_mut_ptr());
+    if r < 0 {
+        return r;
+    }
+    domains.truncate(n as usize);
+    if domains.contains(&DOMAIN_CLOCK_MONOTONIC) && !domains.contains(&DOMAIN_QPC) {
+        domains.push(DOMAIN_QPC);
+    }
+    if out.is_null() {
+        *count = domains.len() as u32;
+        return 0;
+    }
+    let take = (*count as usize).min(domains.len());
+    std::ptr::copy_nonoverlapping(domains.as_ptr(), out, take);
+    *count = take as u32;
+    if take < domains.len() { VK_INCOMPLETE } else { 0 }
+}
+unsafe extern "win64" fn time_domains_ext(pd: usize, count: *mut u32, out: *mut u32) -> i32 {
+    time_domains(host_fn!(c"vkGetPhysicalDeviceCalibrateableTimeDomainsEXT": fn(usize, *mut u32, *mut u32) -> i32), pd, count, out)
+}
+unsafe extern "win64" fn time_domains_khr(pd: usize, count: *mut u32, out: *mut u32) -> i32 {
+    time_domains(host_fn!(c"vkGetPhysicalDeviceCalibrateableTimeDomainsKHR": fn(usize, *mut u32, *mut u32) -> i32), pd, count, out)
+}
+
+/// VkCalibratedTimestampInfoKHR: sType, pNext, timeDomain at offset 16; 24 bytes.
+unsafe fn calibrated_timestamps(f: Option<TimestampsFn>, device: usize, count: u32, infos: *const u8,
+                                stamps: *mut u64, deviation: *mut u64) -> i32 {
+    let Some(f) = f else { return -7 };
+    if infos.is_null() {
+        return f(device, count, infos, stamps, deviation);
+    }
+    let mut copy = std::slice::from_raw_parts(infos, 24 * count as usize).to_vec();
+    for info in copy.chunks_mut(24) {
+        if u32::from_le_bytes(info[16..20].try_into().unwrap()) == DOMAIN_QPC {
+            info[16..20].copy_from_slice(&DOMAIN_CLOCK_MONOTONIC.to_le_bytes());
+        }
+    }
+    f(device, count, copy.as_ptr(), stamps, deviation)
+}
+unsafe extern "win64" fn calibrated_timestamps_ext(device: usize, count: u32, infos: *const u8, stamps: *mut u64, deviation: *mut u64) -> i32 {
+    calibrated_timestamps(host_fn!(c"vkGetCalibratedTimestampsEXT": fn(usize, u32, *const u8, *mut u64, *mut u64) -> i32),
+                          device, count, infos, stamps, deviation)
+}
+unsafe extern "win64" fn calibrated_timestamps_khr(device: usize, count: u32, infos: *const u8, stamps: *mut u64, deviation: *mut u64) -> i32 {
+    calibrated_timestamps(host_fn!(c"vkGetCalibratedTimestampsKHR": fn(usize, u32, *const u8, *mut u64, *mut u64) -> i32),
+                          device, count, infos, stamps, deviation)
+}
 
 /// Wayland leaves currentExtent undefined (0xFFFFFFFF); Windows reports the client size.
 unsafe fn windows_extent(surface: u64, caps: *mut u32) {
