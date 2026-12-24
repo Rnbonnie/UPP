@@ -128,6 +128,7 @@ static struct {
     struct wl_pointer *pointer;
     struct wl_keyboard *keyboard;
     struct wl_proxy *wm_base, *deco_mgr, *shape_mgr, *shape_device;
+    uint32_t seat_version;
     struct wl_cursor_theme *cursor_theme;
     struct wl_surface *cursor_surface;
     struct xkb_context *xkb;
@@ -462,11 +463,13 @@ static void on_ptr_enter(void *d, struct wl_pointer *p, uint32_t serial, struct 
         return;
     }
     g.pointer_focus = by_surface(s);
+    if (getenv("UPP_TRACE_INPUT")) fprintf(stderr, "[upp-wl] pointer enter surface=%p known=%d at %.0f,%.0f\n", (void *)s, g.pointer_focus != NULL, g.px, g.py);
     apply_cursor(g.cursor_hidden ? -1 : CUR_DEFAULT);
     emit(g.pointer_focus, UPP_WL_MOTION, (int)g.px, (int)g.py, 0, 0, 0);
 }
 static void on_ptr_leave(void *d, struct wl_pointer *p, uint32_t serial, struct wl_surface *s) {
     (void)d; (void)p; (void)serial; (void)s;
+    if (getenv("UPP_TRACE_INPUT")) fprintf(stderr, "[upp-wl] pointer leave surface=%p\n", (void *)s);
     if (g.frame_focus && g.frame_focus->frame.hover) { g.frame_focus->frame.hover = 0; draw_frame(g.frame_focus); }
     emit(g.pointer_focus, UPP_WL_LEAVE, 0, 0, 0, 0, 0);
     g.pointer_focus = g.frame_focus = NULL;
@@ -601,16 +604,30 @@ static const struct wl_keyboard_listener keyboard_listener = {
     .modifiers = on_kb_mods, .repeat_info = on_kb_repeat};
 
 /* ---- Seat and registry ---- */
+/* Capabilities change when devices come and go (mouse unplugged, KVM switch, resume).
+   A removed device's objects are released, so the next one is bound afresh. */
 static void on_seat_caps(void *d, struct wl_seat *seat, uint32_t caps) {
     (void)d;
     if ((caps & WL_SEAT_CAPABILITY_POINTER) && !g.pointer) {
         g.pointer = wl_seat_get_pointer(seat);
         wl_pointer_add_listener(g.pointer, &pointer_listener, NULL);
         if (g.shape_mgr) g.shape_device = wl_proxy_marshal_constructor(g.shape_mgr, SHAPE_GET_POINTER, &shape_device_iface, NULL, g.pointer);
+    } else if (!(caps & WL_SEAT_CAPABILITY_POINTER) && g.pointer) {
+        emit(g.pointer_focus, UPP_WL_LEAVE, 0, 0, 0, 0, 0);
+        g.pointer_focus = g.frame_focus = NULL;
+        if (g.shape_device) { wl_proxy_marshal(g.shape_device, 0); wl_proxy_destroy(g.shape_device); g.shape_device = NULL; }
+        if (g.seat_version >= 3) wl_pointer_release(g.pointer); else wl_pointer_destroy(g.pointer);
+        g.pointer = NULL;
     }
     if ((caps & WL_SEAT_CAPABILITY_KEYBOARD) && !g.keyboard) {
         g.keyboard = wl_seat_get_keyboard(seat);
         wl_keyboard_add_listener(g.keyboard, &keyboard_listener, NULL);
+    } else if (!(caps & WL_SEAT_CAPABILITY_KEYBOARD) && g.keyboard) {
+        stop_repeat();
+        emit(g.keyboard_focus, UPP_WL_FOCUS, 0, 0, 0, 0, 0);
+        g.keyboard_focus = NULL;
+        if (g.seat_version >= 3) wl_keyboard_release(g.keyboard); else wl_keyboard_destroy(g.keyboard);
+        g.keyboard = NULL;
     }
 }
 static void on_seat_name(void *d, struct wl_seat *s, const char *n) { (void)d; (void)s; (void)n; }
@@ -623,7 +640,8 @@ static void on_global(void *d, struct wl_registry *r, uint32_t name, const char 
     else if (!strcmp(iface, "wl_subcompositor")) g.subcompositor = wl_registry_bind(r, name, &wl_subcompositor_interface, 1);
     else if (!strcmp(iface, "wl_shm")) g.shm = wl_registry_bind(r, name, &wl_shm_interface, 1);
     else if (!strcmp(iface, "wl_seat") && !g.seat) {
-        g.seat = wl_registry_bind(r, name, &wl_seat_interface, min_u32(version, 5));
+        g.seat_version = min_u32(version, 5);
+        g.seat = wl_registry_bind(r, name, &wl_seat_interface, g.seat_version);
         wl_seat_add_listener(g.seat, &seat_listener, NULL);
     } else if (!strcmp(iface, "xdg_wm_base")) {
         g.wm_base = wl_registry_bind(r, name, &wm_base_iface, min_u32(version, 2));

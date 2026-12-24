@@ -115,6 +115,10 @@ fn target(hwnd: usize) -> usize {
 pub extern "C" fn on_event(e: *const wl::Event) {
     let e = unsafe { &*e };
     let hwnd = e.window as usize;
+    if std::env::var_os("UPP_TRACE_INPUT").is_some() && e.kind != wl::CONFIGURE {
+        eprintln!("[upp-input] kind={} hwnd={hwnd:#x} a={} b={} c={} code={:#x} exists={}",
+                  e.kind, e.a, e.b, e.c, e.code, window::exists(hwnd));
+    }
     if !window::exists(hwnd) {
         return;
     }

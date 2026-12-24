@@ -301,7 +301,7 @@ def invoke(args, info, exe, deps):
         runner = TUX / "target/release/scarlett"
         if not runner.is_file():
             raise ValueError(f"Для сборок Xbox требуется исполняемый файл {runner}")
-        flags = ["--strict-stubs", "--timeout", str(args.timeout)] if run else ["--missing"]
+        flags = ["--strict-stubs", "--timeout", str(args.timeout or 15)] if run else ["--missing"]
         cmd = [runner, args.mode, *flags, exe]
     else:
         if run and not app_id and not gdk:
@@ -329,7 +329,7 @@ def invoke(args, info, exe, deps):
     sys.stdout.flush()
     resource.setrlimit(resource.RLIMIT_CORE, (0, 0))
     return subprocess.run([*nix_run("--no-coredump"), *cmd],
-                          timeout=args.timeout + 3 if run else None, env=env).returncode
+                          timeout=args.timeout + 3 if run and args.timeout else None, env=env).returncode
 
 
 def main():
@@ -337,12 +337,12 @@ def main():
     parser.add_argument("mode", choices=["inspect", "run", "search", "install"])
     parser.add_argument("package", help="каталог, манифест, архив, ProductId или PackageFamilyName; для search — запрос")
     parser.add_argument("--app-id")
-    parser.add_argument("--timeout", type=int, default=15)
+    parser.add_argument("--timeout", type=int, help="остановить приложение через столько секунд (для тестов)")
     parser.add_argument("--market", default=os.environ.get("UPP_MARKET", "US"), help="рынок Microsoft Store")
     parser.add_argument("--no-download", action="store_true", help="не скачивать отсутствующее приложение")
     parser.add_argument("--force", action="store_true", help="install: скачать заново")
     args = parser.parse_args()
-    if args.timeout < 1:
+    if args.timeout is not None and args.timeout < 1:
         parser.error("--timeout must be positive")
     if args.mode == "search":
         return search(args.package, args.market)

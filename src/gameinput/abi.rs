@@ -66,6 +66,7 @@ pub const MOUSE_RIGHT: u32 = 0x2;
 pub const MOUSE_MIDDLE: u32 = 0x4;
 pub const MOUSE_BUTTON4: u32 = 0x8;
 pub const MOUSE_BUTTON5: u32 = 0x10;
+pub const MOUSE_ABSOLUTE_POSITION: u32 = 0x1;
 pub const MOUSE_RELATIVE_POSITION: u32 = 0x2;
 
 // GameInputDeviceFamily

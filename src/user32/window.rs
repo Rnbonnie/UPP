@@ -212,6 +212,7 @@ pub unsafe extern "win64" fn class_info_ex_w(_inst: usize, name: usize, out: *mu
 #[allow(clippy::too_many_arguments)]
 unsafe fn create(ex: u32, class: usize, title: usize, style: u32, x: i32, y: i32, w: i32, h: i32,
                  parent: usize, menu: usize, instance: usize, param: usize, unicode: bool) -> usize {
+    super::inject::start();
     let key = class_key(class, unicode);
     let (hwnd, cls) = {
         let mut st = STATE.lock().unwrap();
@@ -682,6 +683,10 @@ pub fn release_native_window(hwnd: usize) {
     if let Some(s) = with(hwnd, |w| { w.external = false; w.surface.clone() }).flatten() {
         s.set_external(false);
     }
+}
+/// A window that has a surface on screen, for injected test input.
+pub fn shown_window() -> Option<usize> {
+    STATE.lock().unwrap().windows.iter().find(|(_, w)| w.surface.is_some()).map(|(h, _)| *h)
 }
 /// Current client area size in pixels.
 #[allow(dead_code)]

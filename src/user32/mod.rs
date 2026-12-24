@@ -3,9 +3,10 @@ pub(crate) mod input;
 mod queue;
 mod backend;
 mod window;
+mod inject;
 
 #[allow(unused_imports)] // API for graphics backends (Vulkan swapchains)
-pub use window::{client_size, native_window, release_native_window, NativeWindow};
+pub use window::{client_size, cursor_screen, native_window, release_native_window, NativeWindow};
 use queue::Msg;
 pub use queue::tick;
 use std::sync::atomic::Ordering;

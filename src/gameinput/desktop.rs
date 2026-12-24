@@ -68,13 +68,19 @@ pub fn mouse() -> MouseState {
         }
     }
     let [x, y, wheel_x, wheel_y] = input::mouse_totals();
+    // On PC the absolute position is the cursor in screen coordinates; titles map it
+    // into their window with ScreenToClient (Minecraft does every frame). A console
+    // mouse reports relative motion only, and without the absolute position the
+    // title's UI cursor never follows the pointer.
+    let (hwnd, _, _) = input::cursor();
+    let (abs_x, abs_y) = crate::user32::cursor_screen();
     MouseState {
         buttons,
-        positions: MOUSE_RELATIVE_POSITION,
+        positions: MOUSE_RELATIVE_POSITION | if hwnd != 0 { MOUSE_ABSOLUTE_POSITION } else { 0 },
         position_x: x,
         position_y: y,
-        absolute_x: 0,
-        absolute_y: 0,
+        absolute_x: abs_x as i64,
+        absolute_y: abs_y as i64,
         wheel_x,
         wheel_y,
     }

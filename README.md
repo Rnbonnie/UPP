@@ -57,8 +57,11 @@ UPP загружает исполняемые файлы PE64 и библиот�
 
 ```bash
 touch target/window/interactive.txt
-./upp run target/window --timeout 600
+./upp run target/window
 ```
+
+Приложение работает, пока его не закроют. `--timeout N` останавливает его через N секунд
+(нужно для автоматических проверок).
 
 Набранный текст появляется в заголовке, клик и колёсико меняют цвет, `Esc` закрывает окно.
 
@@ -138,6 +141,12 @@ UPP реализует GameInput API v2. Файлы `GameInputRedist.dll` и `Ga
 | `UPP_TRACE_WS2=1` | Вызовы Winsock (в том числе по ординалам) и `GetAdaptersAddresses` |
 | `UPP_PROBE=0x…,dll!Export` | Одноразовые точки останова на адресах гостя: поток, адрес возврата, `rcx`, `rdx` |
 | `UPP_NETWORK=none\|local\|internet` | Уровень связи для `XNetworkingGetConnectivityHint` вместо определённого по маршрутам |
+| `UPP_TRACE_INPUT=1` | События ввода от Wayland: вход и выход указателя, движение, кнопки, клавиши |
+| `UPP_INJECT="20:move 960 560;21:click"` | Сценарий ввода для тестов без экрана: `move X Y`, `click`, `down`/`up`, `wheel D`, `key КОД` в секундах от появления окна |
+
+Настоящий ввод от композитора проверяет `tests/input/vpointer.c`: виртуальная мышь
+для sway (`zwlr_virtual_pointer_v1`), которая читает команды `move X Y`, `click`,
+`wheel N`, `sleep MS` из stdin и живёт всё время теста, как настоящее устройство.
 
 ### GDK на PC
 
