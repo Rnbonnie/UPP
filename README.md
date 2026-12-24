@@ -74,6 +74,9 @@ D3D11 и D3D12 работают через Windows-сборки DXVK (d3d11, dxg
 ```
 
 DLL кладутся в `~/.cache/upp/{dxvk,vkd3d-proton}/x64` и ищутся после DLL пакета.
+Последним UPP ищет DLL в `~/.local/share/upp/c_drive/Windows/System32`, гостевом
+`C:\Windows\System32`. Туда кладутся общесистемные библиотеки, которых нет в пакете,
+например среда выполнения Visual C++ (`vcruntime140.dll`, `msvcp140.dll`), нужная Minecraft.
 
 | Переменная | Значение |
 | --- | --- |
@@ -126,6 +129,9 @@ UPP реализует GameInput API v2. Файлы `GameInputRedist.dll` и `Ga
 | `UPP_TRACE_WINRT=1` | Каждый запрос фабрики WinRT: класс и интерфейс |
 | `UPP_TRACE_SUSPEND=1` | Частота `SuspendThread` (остановки потоков сборщиком мусора) |
 | `UPP_TRACE_VALLOC=1` | Первые вызовы `VirtualAlloc` и все неудачные |
+| `UPP_TRACE_FILES=1` или `all` | Неудачные (или все) `CreateFile` и `fopen` |
+| `UPP_SAMPLE_ALL=1` | Вместе с `UPP_SAMPLE`: снимок всех гостевых потоков, а не только главного |
+| `UPP_LENIENT_STUBS=1` | Отсутствующая функция возвращает 0 и пишется в журнал, а не завершает процесс |
 
 ## Почему здесь Minecraft
 

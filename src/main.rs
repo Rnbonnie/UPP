@@ -1,6 +1,7 @@
 //! One trusted native AppX executable per Linux process. No AppContainer isolation.
 mod audio;
 mod bcrypt;
+mod cpu_topology;
 mod crt;
 mod display;
 mod random;
@@ -73,6 +74,7 @@ pub fn lookup_gdk_export(dll: &str, name: &str) -> Option<usize> {
         .or_else(|| user32::lookup(dll, name))
         .or_else(|| bcrypt::lookup(dll, name))
         .or_else(|| mapping::lookup(dll, name))
+        .or_else(|| cpu_topology::lookup(dll, name))
         .or_else(|| files::kernel_lookup(dll, name))
         .or_else(|| suspend::lookup(dll, name))
         .or_else(|| vulkan::loader::lookup(dll, name))
@@ -131,11 +133,17 @@ fn host() -> Result<i32, Box<dyn std::error::Error>> {
         }
         package_graph.push(dir);
     }
-    // DXVK / vkd3d-proton are searched after the package graph's own DLLs.
-    let dirs = [package_graph.clone(), vulkan::loader::search_dirs()].concat();
+    let data = env::var_os("XDG_DATA_HOME")
+        .map(PathBuf::from)
+        .unwrap_or(PathBuf::from(env::var_os("HOME").ok_or("missing HOME")?).join(".local/share"));
+    // DXVK / vkd3d-proton come after the package graph's own DLLs, then the guest's
+    // C:\Windows\System32 for system-wide redistributables such as the VC++ runtime.
+    let system32 = data.join("upp/c_drive/Windows/System32");
+    let dirs = [package_graph.clone(), vulkan::loader::search_dirs(), vec![system32]].concat();
     let mgr = ModuleManager::init_global(
         dirs,
-        StubManager::new(StubMode::StrictExit),
+        // UPP_LENIENT_STUBS=1 logs missing functions and returns 0, to list several per run.
+        StubManager::new(if env::var_os("UPP_LENIENT_STUBS").is_some() { StubMode::WarnAndReturnZero } else { StubMode::StrictExit }),
         false,
     );
     let mut dll_count = 0;
@@ -201,9 +209,6 @@ fn host() -> Result<i32, Box<dyn std::error::Error>> {
     guest_process::start();
     winrt::APP_ID.set(app_id.clone()).unwrap();
     winrt::manifest::load_from_folders(&package_graph);
-    let data = env::var_os("XDG_DATA_HOME")
-        .map(PathBuf::from)
-        .unwrap_or(PathBuf::from(env::var_os("HOME").ok_or("missing HOME")?).join(".local/share"));
     tux_kernel::vfs::configure_vfs(path.parent().unwrap(), &data.join("upp"));
     gameinput::install_placeholders();
     let _ = tux_vmm::VirtualMemoryManager::global();

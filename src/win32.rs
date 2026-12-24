@@ -209,6 +209,21 @@ extern "win64" fn console_fail() -> i32 { set_last_error(6); 0 }
 extern "win64" fn no_window() -> usize { 0 }
 
 // --- CRT ---------------------------------------------------------------
+/// _wsetlocale over the CRT's narrow setlocale. The result stays valid until the next
+/// call for the same category, as the CRT documents.
+static WLOCALE: LazyLock<Mutex<HashMap<i32, Vec<u16>>>> = LazyLock::new(Default::default);
+unsafe extern "win64" fn wsetlocale(category: i32, locale: *const u16) -> *const u16 {
+    let Some(setlocale) = tux_crt::lookup_symbol("setlocale") else { return ptr::null() };
+    let setlocale: unsafe extern "win64" fn(i32, *const i8) -> *const i8 = std::mem::transmute(setlocale);
+    let narrow = (!locale.is_null()).then(|| std::ffi::CString::new(read_utf16(locale)).unwrap_or_default());
+    let r = setlocale(category, narrow.as_ref().map_or(ptr::null(), |c| c.as_ptr()));
+    if r.is_null() { return ptr::null(); }
+    let wide: Vec<u16> = CStr::from_ptr(r).to_string_lossy().encode_utf16().chain([0]).collect();
+    let mut map = WLOCALE.lock().unwrap();
+    let slot = map.entry(category).or_default();
+    *slot = wide;
+    slot.as_ptr()
+}
 extern "win64" fn signal(_sig: i32, _handler: usize) -> usize { 0 }
 unsafe extern "win64" fn zero_long(out: *mut i32) -> i32 {
     if out.is_null() { return 22; }
@@ -357,6 +372,7 @@ pub fn lookup(dll: &str, name: &str) -> Option<usize> {
         "GetConsoleWindow" if kernel => no_window as _,
 
         "signal" if crt => signal as _,
+        "_wsetlocale" if crt => wsetlocale as _,
         "_get_dstbias" | "_get_timezone" if crt => zero_long as _,
         "_localtime64" if crt => localtime64 as _,
         "_hypotf" | "hypotf" if crt => hypotf as _,
