@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Read Windows package metadata and select the appropriate native PE host."""
 import argparse
+import hashlib
 import json
 import os
 from pathlib import Path, PureWindowsPath
@@ -18,6 +19,8 @@ NIX_RUN = TUX / "scripts/nix-run.sh"
 # A prebuilt host (the Nix package sets this); otherwise the checkout is built on demand.
 HOST = os.environ.get("UPP_HOST")
 CONFIGS = ("MicrosoftGame.config", "AppxManifest.xml")
+# Crockford base32 without I, L, O, U, as Windows encodes PublisherId.
+PUBLISHER_ALPHABET = "0123456789abcdefghjkmnpqrstvwxyz"
 
 
 def nix_run(*flags):
@@ -47,12 +50,69 @@ def local(root, name):
     return path if path.is_file() else None
 
 
-def read_manifest(path, app_id):
+def load_manifest(path):
     if path.stat().st_size > 4 * 1024**2:
         raise ValueError("Слишком большой манифест")
     doc = ET.parse(path).getroot()
     for elem in doc.iter():
         elem.tag = elem.tag.split("}")[-1]
+    return doc
+
+
+def publisher_id(publisher):
+    bits = int.from_bytes(hashlib.sha256(publisher.encode("utf-16-le")).digest()[:8], "big") << 1
+    return "".join(PUBLISHER_ALPHABET[(bits >> (60 - 5 * i)) & 31] for i in range(13))
+
+
+def version_key(text):
+    parts = (text or "").split(".")
+    if len(parts) != 4 or not all(p.isdigit() for p in parts):
+        return None
+    return tuple(map(int, parts))
+
+
+def find_dependencies(manifest):
+    """Resolve PackageDependency to sibling package folders named by PackageFullName.
+
+    Windows adds framework packages to the package graph: their folders are searched
+    for DLLs and their manifests register WinRT classes. Picks the newest match."""
+    packages = manifest.parent.parent
+    doc = load_manifest(manifest)
+    identity = doc.find("Identity")
+    arch = (identity.get("ProcessorArchitecture") if identity is not None else "") or "x64"
+    arch = "x64" if arch.lower() == "neutral" else arch.lower()
+    candidates = []
+    for folder in packages.iterdir():
+        parts = folder.name.split("_")
+        if len(parts) == 5 and not folder.is_symlink() and folder.is_dir() and folder != manifest.parent \
+                and version_key(parts[1]) and parts[2].lower() in (arch, "neutral"):
+            candidates.append((parts, folder))
+    found, missing, queue, seen = [], [], [doc], set()
+    while queue:
+        for dep in queue.pop(0).findall("Dependencies/PackageDependency"):
+            name, minimum = dep.get("Name", ""), version_key(dep.get("MinVersion", "0.0.0.0"))
+            if name.casefold() in seen:
+                continue
+            seen.add(name.casefold())
+            pub = publisher_id(dep.get("Publisher")) if dep.get("Publisher") else None
+            matches = [(version_key(p[1]), f) for p, f in candidates
+                       if p[0].casefold() == name.casefold() and (pub is None or p[4] == pub)
+                       and (minimum is None or version_key(p[1]) >= minimum) and local(f, "AppxManifest.xml")]
+            if not matches:
+                missing.append(f"{name} >= {dep.get('MinVersion', '?')}")
+                continue
+            folder = max(matches)[1].resolve()
+            found.append(folder)
+            queue.append(load_manifest(local(folder, "AppxManifest.xml")))
+    for folder in found:
+        print(f"Package graph  {folder.name}")
+    for item in missing:
+        print(f"Нет пакета зависимости  {item}  в {packages}")
+    return found
+
+
+def read_manifest(path, app_id):
+    doc = load_manifest(path)
     identity = doc.find("Identity")
     if identity is None or doc.tag not in ("Package", "Game"):
         raise ValueError("Ожидался Package или Game с Identity")
@@ -107,8 +167,8 @@ def prepare_archive(package, directory, app_id):
                 pe = directory / "selected.exe"
                 if exe and copy(exe, pe, 1024**3):
                     print("В архиве проверяется только EXE, без соседних DLL.")
-                    return info, pe
-                return info, None
+                    return info, pe, []
+                return info, None, []
         raise ValueError("Нет манифеста в корне архива. Для bundle выберите основной пакет x64.")
 
 
@@ -122,10 +182,11 @@ def select(source, app_id):
     if not manifest:
         raise ValueError("Нет MicrosoftGame.config или AppxManifest.xml. Проверьте подкаталог Content.")
     info = read_manifest(manifest, app_id)
-    return info, local(manifest.parent, info[-1]) if info[-1] else None
+    deps = find_dependencies(manifest) if not info[0] else []
+    return info, local(manifest.parent, info[-1]) if info[-1] else None, deps
 
 
-def invoke(args, info, exe):
+def invoke(args, info, exe, deps):
     gdk, desktop, app_id, target, name, version, _ = info
     run = args.mode == "run"
     if exe is None:
@@ -163,10 +224,11 @@ def invoke(args, info, exe):
                     if not all(isinstance(s, str) and s.startswith(f"{name}_") for s in (full, family)):
                         raise ValueError("Некорректное имя пакета в package.json")
                     cmd += [full, family]
+    env = {**os.environ, "UPP_DEPENDENCIES": os.pathsep.join(map(str, deps))}
     sys.stdout.flush()
     resource.setrlimit(resource.RLIMIT_CORE, (0, 0))
     return subprocess.run([*nix_run("--no-coredump"), *cmd],
-                          timeout=args.timeout + 3 if run else None).returncode
+                          timeout=args.timeout + 3 if run else None, env=env).returncode
 
 
 def main():

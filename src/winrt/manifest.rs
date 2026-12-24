@@ -1,5 +1,10 @@
 //! Minimal AppxManifest.xml <InProcessServer> parser for WinRT activation.
-use std::{collections::HashMap, fs, path::Path, sync::OnceLock};
+use std::{
+    collections::HashMap,
+    fs,
+    path::{Path, PathBuf},
+    sync::OnceLock,
+};
 
 static SERVERS: OnceLock<HashMap<String, String>> = OnceLock::new();
 
@@ -49,11 +54,9 @@ fn parse_inproc_servers(xml: &str) -> HashMap<String, String> {
     map
 }
 
-pub fn load_from_folder(folder: &Path) {
-    let Ok(rd) = fs::read_dir(folder) else {
-        return;
-    };
-    let manifest = rd
+fn read_manifest(folder: &Path) -> Option<String> {
+    let path = fs::read_dir(folder)
+        .ok()?
         .flatten()
         .map(|e| e.path())
         .find(|p| {
@@ -61,18 +64,33 @@ pub fn load_from_folder(folder: &Path) {
                 && p.file_name()
                     .and_then(|n| n.to_str())
                     .is_some_and(|n| n.eq_ignore_ascii_case("AppxManifest.xml"))
-        });
-    let Some(path) = manifest else {
-        return;
-    };
-    let Ok(xml) = fs::read_to_string(path) else {
-        return;
-    };
-    let map = parse_inproc_servers(&xml);
+        })?;
+    fs::read_to_string(path).ok()
+}
+
+/// Register InProcessServer classes from the main package, then its dependencies.
+/// The first package that declares a class wins, as in the Windows package graph.
+pub fn load_from_folders(folders: &[PathBuf]) {
+    let map = collect_servers(folders);
     if !map.is_empty() {
-        eprintln!("[upp] registered {} InProcessServer WinRT classes", map.len());
+        eprintln!(
+            "[upp] registered {} InProcessServer WinRT classes",
+            map.len()
+        );
     }
     let _ = SERVERS.set(map);
+}
+
+fn collect_servers(folders: &[PathBuf]) -> HashMap<String, String> {
+    let mut map = HashMap::new();
+    for folder in folders {
+        if let Some(xml) = read_manifest(folder) {
+            for (class, dll) in parse_inproc_servers(&xml) {
+                map.entry(class).or_insert(dll);
+            }
+        }
+    }
+    map
 }
 
 pub fn lookup_dll(class_id: &str) -> Option<&'static str> {
@@ -96,7 +114,39 @@ mod tests {
           </Extension>
         </Extensions></Package>"#;
         let map = parse_inproc_servers(xml);
-        assert_eq!(map.get("CalculatorApp.Foo").map(String::as_str), Some("CalcViewModel.dll"));
-        assert_eq!(map.get("CalculatorApp.Bar").map(String::as_str), Some("CalcViewModel.dll"));
+        assert_eq!(
+            map.get("CalculatorApp.Foo").map(String::as_str),
+            Some("CalcViewModel.dll")
+        );
+        assert_eq!(
+            map.get("CalculatorApp.Bar").map(String::as_str),
+            Some("CalcViewModel.dll")
+        );
+    }
+
+    #[test]
+    fn main_package_wins_over_dependencies() {
+        let root = std::env::temp_dir().join(format!("upp-manifest-{}", std::process::id()));
+        let server = |dll: &str, class: &str| {
+            format!(
+                "<Package><InProcessServer><Path>{dll}</Path>\
+                 <ActivatableClass ActivatableClassId=\"{class}\"/></InProcessServer>\
+                 <InProcessServer><Path>{dll}</Path>\
+                 <ActivatableClass ActivatableClassId=\"Shared.Class\"/></InProcessServer></Package>"
+            )
+        };
+        let (app, framework) = (root.join("app"), root.join("framework"));
+        for (dir, xml) in [
+            (&app, server("App.dll", "App.Class")),
+            (&framework, server("Fw.dll", "Fw.Class")),
+        ] {
+            fs::create_dir_all(dir).unwrap();
+            fs::write(dir.join("appxmanifest.XML"), xml).unwrap();
+        }
+        let map = collect_servers(&[app, framework, root.join("missing")]);
+        fs::remove_dir_all(&root).unwrap();
+        assert_eq!(map["App.Class"], "App.dll");
+        assert_eq!(map["Fw.Class"], "Fw.dll");
+        assert_eq!(map["Shared.Class"], "App.dll");
     }
 }

@@ -101,8 +101,20 @@ fn host() -> Result<i32, Box<dyn std::error::Error>> {
     );
     // Reuse the kernel's resolver for both the IAT and GetProcAddress.
     let folder = path.parent().unwrap();
+    // Framework packages from the package graph, resolved by the `upp` launcher.
+    let mut package_graph = vec![folder.to_path_buf()];
+    for dir in env::split_paths(&env::var_os("UPP_DEPENDENCIES").unwrap_or_default()) {
+        if dir.as_os_str().is_empty() {
+            continue;
+        }
+        let dir = fs::canonicalize(&dir)?;
+        if !dir.is_dir() {
+            return Err(format!("dependency is not a folder: {}", dir.display()).into());
+        }
+        package_graph.push(dir);
+    }
     let mgr = ModuleManager::init_global(
-        vec![folder.to_path_buf()],
+        package_graph.clone(),
         StubManager::new(StubMode::StrictExit),
         false,
     );
@@ -117,7 +129,8 @@ fn host() -> Result<i32, Box<dyn std::error::Error>> {
             if resolve(&desc.dll_name, &entry.symbol).is_none() {
                 let parsed = companion.get_or_init(|| {
                     let path = mgr.find_companion_dll(&normalize_dll_name(&desc.dll_name))?;
-                    if !path.canonicalize().ok()?.starts_with(folder) {
+                    let path = path.canonicalize().ok()?;
+                    if !package_graph.iter().any(|dir| path.starts_with(dir)) {
                         return None;
                     }
                     PeFile::parse(&fs::read(path).ok()?).ok()
@@ -167,7 +180,7 @@ fn host() -> Result<i32, Box<dyn std::error::Error>> {
     }
     guest_process::start();
     winrt::APP_ID.set(app_id.clone()).unwrap();
-    winrt::manifest::load_from_folder(folder);
+    winrt::manifest::load_from_folders(&package_graph);
     let data = env::var_os("XDG_DATA_HOME")
         .map(PathBuf::from)
         .unwrap_or(PathBuf::from(env::var_os("HOME").ok_or("missing HOME")?).join(".local/share"));

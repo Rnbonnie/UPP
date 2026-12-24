@@ -44,6 +44,31 @@ class PackageTests(unittest.TestCase):
         self.assertIn("1 from local DLLs", self.call("inspect", path=path))
         self.assertIn("WinRT probe passed", self.call("run", path=path))
 
+    def test_dll_from_framework_package(self):
+        # guest.dll lives in a sibling framework package, as winget4tux lays them out.
+        app = self.folder.parent / "UPP.Probe_1.0.0.0_x64__testid"
+        shutil.copytree(ROOT / "target/dll-probe", app)
+        framework = self.folder.parent / "UPP.Framework_1.2.0.0_x64__bx4z8pgcgf6h4"
+        framework.mkdir()
+        (app / "guest.dll").rename(framework / "guest.dll")
+        (framework / "AppxManifest.xml").write_text(
+            '<Package xmlns="http://schemas.microsoft.com/appx/manifest/foundation/windows10">'
+            '<Identity Name="UPP.Framework" Publisher="CN=Local" Version="1.2.0.0" ProcessorArchitecture="x64"/>'
+            '<Properties><Framework>true</Framework></Properties></Package>')
+        xml = app / "AppxManifest.xml"
+        dependency = '<PackageDependency Name="UPP.Framework" MinVersion="1.1.0.0" Publisher="CN=Local"/>'
+        xml.write_text(xml.read_text().replace("</Dependencies>", dependency + "</Dependencies>"))
+        log = self.call("inspect", path=app)
+        self.assertIn("Package graph  UPP.Framework_1.2.0.0_x64__bx4z8pgcgf6h4", log)
+        self.assertIn("1 from local DLLs", log)
+        self.assertIn("WinRT probe passed", self.call("run", path=app))
+        # A newer MinVersion or another publisher leaves the dependency out of the graph.
+        for before, after in (('MinVersion="1.1.0.0"', 'MinVersion="2.0.0.0"'),
+                              ('MinVersion="2.0.0.0" Publisher="CN=Local"', 'MinVersion="1.0.0.0" Publisher="CN=Other"')):
+            xml.write_text(xml.read_text().replace(before, after))
+            self.assertIn("Нет пакета зависимости  UPP.Framework", self.call("inspect", path=app))
+            self.call("run", path=app, code=1)
+
     def test_exported_package_identity(self):
         shutil.copytree(ROOT / "target/dll-probe", self.folder, dirs_exist_ok=True)
         data = {"Name": "UPP.Probe", "Version": "1.0.0.0",

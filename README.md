@@ -173,6 +173,17 @@ nix build .#upp          # результат в ./result/bin/upp
 ./upp inspect packages/Microsoft.WindowsCalculator_*
 ```
 
+Бесплатные приложения из Store можно скачать прямо на Linux через
+[winget4tux](https://git.tatar/rnoobb/winget4tux). Он кладёт в `packages/` само приложение
+и его framework-пакеты, например VCLibs, UI.Xaml и .NET Native.
+
+### Зависимости
+
+Для каждого `PackageDependency` из манифеста UPP ищет в том же каталоге `packages/`
+папку с именем `Name_Version_Arch__PublisherId` подходящей версии, архитектуры и издателя.
+Найденные папки выводятся строкой `Package graph`. Как и в Windows, в них ищутся DLL,
+а их манифесты регистрируют WinRT-классы. При совпадении имён побеждает класс основного пакета.
+
 `inspect` читает манифест и таблицу импортов без запуска приложения.
 Также поддерживаются отдельные файлы APPX, MSIX и ZIP с манифестом в корне.
 Для архива проверяется только выбранный EXE. Если в пакете несколько точек входа,
