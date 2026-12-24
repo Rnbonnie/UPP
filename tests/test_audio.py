@@ -55,8 +55,16 @@ class AudioTests(unittest.TestCase):
         self.addCleanup(tmp.cleanup)
         folder = Path(tmp.name) / "fmod"
         shutil.copytree(PROBE, folder)
-        for name in ("fmod.dll", "vcruntime140.dll", "vcruntime140_1.dll"):
-            shutil.copy(MINECRAFT / name, folder)
+        shutil.copy(MINECRAFT / "fmod.dll", folder)
+        # The VC++ runtime ships with older exports of the package; the complete package
+        # relies on the system-wide copy in the guest System32, as on Windows.
+        data = Path(os.environ.get("XDG_DATA_HOME") or Path.home() / ".local/share")
+        system32 = data / "upp/c_drive/Windows/System32"
+        for name in ("vcruntime140.dll", "vcruntime140_1.dll"):
+            source = next((d / name for d in (MINECRAFT, system32) if (d / name).is_file()), None)
+            if source is None:
+                self.skipTest(f"{name} is in neither the package nor {system32}")
+            shutil.copy(source, folder)
         log = self.run_probe(folder, TUX_AUDIO="null", TUX_TRACE_AUDIO="1")
         self.assertIn("fmod output=6", log)  # FMOD_OUTPUTTYPE_WASAPI
         self.assertIn("IAudioClient::Initialize(flags=0x40000", log)  # event callback
