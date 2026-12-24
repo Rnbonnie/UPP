@@ -1,5 +1,5 @@
 //! USER32 windows and messages backed by Wayland (see window.rs, queue.rs, input.rs).
-mod input;
+pub(crate) mod input;
 mod queue;
 mod wayland;
 mod window;
