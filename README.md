@@ -63,6 +63,16 @@ touch target/window/interactive.txt
 
 Набранный текст появляется в заголовке, клик и колёсико меняют цвет, `Esc` закрывает окно.
 
+### Звук
+
+PC-игры выводят звук через WASAPI. Minecraft делает это через `fmod.dll`.
+UPP предоставляет `MMDeviceEnumerator`, `IMMDevice` и свойства устройства (`src/audio.rs`).
+Поток воспроизводит эмуляция `IAudioClient` из TuxCity: событийный режим shared mode,
+период 10 мс, вывод в PulseAudio, PipeWire или ALSA. Бэкенд выбирается переменной
+`TUX_AUDIO=pulse|alsa|null`, трассировка включается через `TUX_TRACE_AUDIO=1`.
+`python3 tests/test_audio.py` воспроизводит тихую синусоиду через WASAPI, а при наличии
+пакета Minecraft — осциллятор из его `fmod.dll`.
+
 ### Отладка
 
 | Переменная | Что выводит |
