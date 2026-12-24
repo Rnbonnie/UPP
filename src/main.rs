@@ -1,0 +1,156 @@
+//! One trusted native AppX executable per Linux process. No AppContainer isolation.
+mod environment;
+mod trace;
+mod winrt;
+
+// Reuse TuxCity's CLI-only ModuleManager without changing the Xbox project.
+// Its one tux_gdk call is an export resolver. Supply the PC implementation here.
+extern crate self as tux_gdk;
+#[rustfmt::skip]
+#[path = "../../furry_femboy/linux/crates/tux-cli/src/loader_ctx.rs"]
+mod loader_ctx;
+use loader_ctx::ModuleManager;
+use tux_abi::{StubManager, StubMode};
+use tux_kernel::registry::normalize_dll_name;
+
+use std::{env, fs, path::PathBuf, process};
+use tux_abi::{init_main_teb, install_signal_handlers, register_main_static_tls, register_pdata};
+use tux_kernel::{handles, lookup_export};
+use tux_pe::{ImportSymbol, LoadedImage, PeFile};
+
+pub fn lookup_gdk_export(dll: &str, name: &str) -> Option<usize> {
+    if normalize_dll_name(dll).starts_with("api-ms-win-crt-private-") {
+        if let Some(target) = name.strip_prefix("_o_") {
+            return tux_crt::lookup_symbol(target);
+        }
+    }
+    winrt::lookup(dll, name)
+        .or_else(|| environment::lookup(dll, name))
+        .or_else(|| trace::lookup(dll, name))
+}
+
+fn resolve(dll: &str, sym: &ImportSymbol) -> Option<usize> {
+    match sym {
+        ImportSymbol::Name { name, .. } => lookup_export(dll, name),
+        ImportSymbol::Ordinal(n) => lookup_export(dll, &format!("#{n}")),
+    }
+}
+
+fn host() -> Result<i32, Box<dyn std::error::Error>> {
+    let args: Vec<_> = env::args().skip(1).collect();
+    let [mode, exe, app_id] = &args[..] else {
+        return Err("usage: upp-host inspect|run EXE APP_ID".into());
+    };
+    if !matches!(mode.as_str(), "inspect" | "run" | "run-pc") {
+        return Err("expected inspect or run".into());
+    }
+    let path = fs::canonicalize(exe)?;
+    let bytes = fs::read(&path)?;
+    let pe = PeFile::parse(&bytes)?;
+    let app_container = pe.dll_characteristics & 0x1000 != 0;
+    println!(
+        "PE x64   AppContainer={app_container}   entry RVA={:#x}",
+        pe.entry_point_rva
+    );
+    // Reuse the kernel's resolver for both the IAT and GetProcAddress.
+    let folder = path.parent().unwrap();
+    let mgr = ModuleManager::init_global(
+        vec![folder.to_path_buf()],
+        StubManager::new(StubMode::StrictExit),
+        false,
+    );
+    let mut dll_count = 0;
+    let mut total = 0;
+    let mut missing = 0;
+    for desc in pe.imports.iter().chain(&pe.delay_imports) {
+        let mut unresolved = Vec::new();
+        let companion = std::cell::OnceCell::new();
+        for entry in &desc.entries {
+            total += 1;
+            if resolve(&desc.dll_name, &entry.symbol).is_none() {
+                let parsed = companion.get_or_init(|| {
+                    let path = mgr.find_companion_dll(&normalize_dll_name(&desc.dll_name))?;
+                    if !path.canonicalize().ok()?.starts_with(folder) {
+                        return None;
+                    }
+                    PeFile::parse(&fs::read(path).ok()?).ok()
+                });
+                if parsed.as_ref().is_some_and(|pe| match &entry.symbol {
+                    ImportSymbol::Name { name, .. } => pe.exports_by_name.contains_key(name),
+                    ImportSymbol::Ordinal(n) => pe.exports_by_ordinal.contains_key(n),
+                }) {
+                    dll_count += 1;
+                    continue;
+                }
+                unresolved.push(match &entry.symbol {
+                    ImportSymbol::Name { name, .. } => name.clone(),
+                    ImportSymbol::Ordinal(n) => format!("#{n}"),
+                });
+            }
+        }
+        missing += unresolved.len();
+        if mode == "inspect" || !unresolved.is_empty() {
+            println!(
+                "{}  {}/{}  {}",
+                desc.dll_name,
+                desc.entries.len() - unresolved.len(),
+                desc.entries.len(),
+                unresolved.join(" ")
+            );
+        }
+    }
+    println!(
+        "UPP imports: {}/{} resolved, {missing} missing ({dll_count} from local DLLs)",
+        total - missing,
+        total
+    );
+    if mode == "inspect" {
+        return Ok(0);
+    }
+    if missing != 0 && mode == "run" {
+        return Err("unresolved imports; entry point skipped".into());
+    }
+    if pe.entry_point_rva == 0 || pe.entry_point_rva >= pe.size_of_image {
+        return Err("invalid entry point".into());
+    }
+    winrt::APP_ID.set(app_id.clone()).unwrap();
+    let data = env::var_os("XDG_DATA_HOME")
+        .map(PathBuf::from)
+        .unwrap_or(PathBuf::from(env::var_os("HOME").ok_or("missing HOME")?).join(".local/share"));
+    tux_kernel::vfs::configure_vfs(path.parent().unwrap(), &data.join("upp"));
+    let _ = tux_vmm::VirtualMemoryManager::global();
+    let img = LoadedImage::map(&pe, &bytes, |dll, sym| mgr.resolve_import(dll, sym))?;
+    if let Some(tls) = &img.static_tls {
+        img.write_tls_index(register_main_static_tls(
+            tls.raw_data_va,
+            tls.raw_data_len,
+            tls.zero_fill_len,
+        ));
+    }
+    tux_kernel::configure_runtime(img.base, exe, &format!("\"{exe}\""), false);
+    register_pdata(img.base, img.size, img.pdata_entries.clone());
+    init_main_teb(img.base, handles::PROCESS_HEAP_HANDLE).map_err(|n| format!("TEB: {n}"))?;
+    install_signal_handlers().map_err(|_| "signal handlers failed")?;
+    tux_abi::set_write_watch_fault_handler(
+        tux_vmm::soft_write_watch::soft_write_watch_fault_handler,
+    );
+    tux_vmm::write_watch::enable_software_fallback();
+    // PE code runs with this user's permissions. Never called during inspection.
+    mgr.initialize_pending_dlls();
+    eprintln!("[upp] {} DLLs loaded, entering EXE", mgr.loaded_count());
+    unsafe {
+        img.run_tls_callbacks(1);
+        let entry: unsafe extern "win64" fn() -> i32 = std::mem::transmute(img.entry_point);
+        Ok(entry())
+    }
+}
+
+fn main() {
+    match host() {
+        Ok(rc) => process::exit(rc),
+        Err(e) => {
+            eprintln!("upp-host: {e}");
+            process::exit(1);
+        }
+    }
+}

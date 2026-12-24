@@ -1,0 +1,12 @@
+[package]
+name = "upp-host"
+version = "0.1.0"
+edition = "2021"
+rust-version = "1.88"
+
+[dependencies]
+tux-abi = { path = "../furry_femboy/linux/crates/tux-abi" }
+tux-crt = { path = "../furry_femboy/linux/crates/tux-crt" }
+tux-kernel = { path = "../furry_femboy/linux/crates/tux-kernel" }
+tux-pe = { path = "../furry_femboy/linux/crates/tux-pe" }
+tux-vmm = { path = "../furry_femboy/linux/crates/tux-vmm" }

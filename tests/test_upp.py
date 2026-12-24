@@ -1,0 +1,87 @@
+import shutil
+import subprocess
+import tempfile
+import unittest
+import zipfile
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+UPP = ROOT / "upp"
+PROBE = ROOT / "target/probe"
+
+
+class PackageTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        subprocess.run([ROOT.parent / "furry_femboy/linux/scripts/nix-run.sh",
+                        ROOT / "tests/build-probe.sh"], check=True)
+
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.folder = Path(tmp.name) / "Пример 1"
+        shutil.copytree(PROBE, self.folder)
+        self.xml = self.folder / "AppxManifest.xml"
+
+    def call(self, mode, *flags, path=None, code=0):
+        proc = subprocess.run([UPP, mode, path or self.folder, *flags],
+                              capture_output=True, text=True, timeout=30)
+        log = proc.stdout + proc.stderr
+        self.assertEqual(proc.returncode, code, log)
+        return log
+
+    def change(self, before, after):
+        self.xml.write_text(self.xml.read_text().replace(before, after))
+
+    def test_local_dll_and_environment(self):
+        path = ROOT / "target/dll-probe"
+        self.assertIn("1 from local DLLs", self.call("inspect", path=path))
+        self.assertIn("WinRT probe passed", self.call("run", path=path))
+
+    def test_guest_observes_manifest_id(self):
+        self.assertIn("WinRT probe passed", self.call("run"))
+        self.change("ProbeApp", "OtherApp")
+        self.call("run", code=17)
+
+    def test_archive_is_inspection_only(self):
+        archive = self.folder.parent / "test.msix"
+        with zipfile.ZipFile(archive, "w") as z:
+            for file in self.folder.iterdir():
+                z.write(file, file.name.upper())
+        log = self.call("inspect", path=archive)
+        self.assertIn("10/10", log)
+        self.assertNotIn("guest-dbg", log)
+        self.call("run", path=archive, code=1)
+
+    def test_selection_and_case(self):
+        self.change("</Applications>", '<Application Id="Second" Executable="PROBE.EXE"/></Applications>')
+        self.call("inspect", code=1)
+        self.assertIn("10/10", self.call("inspect", "--app-id", "Second"))
+
+    def test_block_parent_and_symlink(self):
+        self.change("Probe.exe", "..\\outside.exe")
+        self.call("inspect", code=1)
+        self.change("..\\outside.exe", "link.exe")
+        (self.folder / "link.exe").symlink_to(PROBE / "Probe.exe")
+        self.call("inspect", code=1)
+
+    def test_missing_import_skips_entry(self):
+        exe = self.folder / "Probe.exe"
+        exe.write_bytes(exe.read_bytes().replace(b"RoInitialize", b"RoUnresolved"))
+        log = self.call("run", code=1)
+        self.assertIn("RoUnresolved", log)
+        self.assertNotIn("guest-dbg", log)
+
+    def test_gdk_metadata_only(self):
+        (self.folder / "MicrosoftGame.Config").write_text(
+            '<Game><Identity Name="Example" Version="1.0.0.0"/>'
+            '<ExecutableList><Executable Name="game.exe" Id="Game" TargetDeviceFamily="PC"/>'
+            '</ExecutableList></Game>')
+        log = self.call("inspect")
+        self.assertIn("GDK", log)
+        self.assertIn("PC", log)
+        self.call("run", code=1)
+
+
+if __name__ == "__main__":
+    unittest.main()

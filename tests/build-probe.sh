@@ -1,0 +1,20 @@
+#!/usr/bin/env bash
+set -euo pipefail
+cd "$(dirname "$0")/.."
+mkdir -p target/probe
+cp tests/probe/AppxManifest.xml target/probe/
+cc=x86_64-w64-mingw32-gcc
+"$cc" -Os -Werror -c tests/probe/probe.c -o target/probe.obj
+lld-link /nodefaultlib /entry:probe_entry /subsystem:windows /appcontainer \
+  /out:target/probe/Probe.exe target/probe.obj \
+  "$("$cc" -print-file-name=libruntimeobject.a)" "$("$cc" -print-file-name=libkernel32.a)"
+
+mkdir -p target/dll-probe
+cp tests/probe/AppxManifest.xml target/dll-probe/
+"$cc" -Os -Werror -c tests/probe/guest_dll.c -o target/guest.obj
+lld-link /dll /nodefaultlib /entry:DllMain /out:target/dll-probe/guest.dll \
+  /implib:target/guest.lib target/guest.obj "$("$cc" -print-file-name=libkernel32.a)"
+"$cc" -Os -Werror -DGUEST_DLL -c tests/probe/probe.c -o target/dll-probe.obj
+lld-link /nodefaultlib /entry:probe_entry /subsystem:windows /appcontainer \
+  /out:target/dll-probe/Probe.exe target/dll-probe.obj target/guest.lib \
+  "$("$cc" -print-file-name=libruntimeobject.a)" "$("$cc" -print-file-name=libkernel32.a)"
